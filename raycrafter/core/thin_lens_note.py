@@ -40,7 +40,8 @@ def thin_lens_note(state: OpticalState, waves: Sequence[PupilWave]) -> str:
 
 def share_kept(wave: PupilWave) -> float:
     """The mean of cos^3 over the rays of a wave, each by its brightness."""
-    cosine = np.sqrt(np.clip(1.0 - wave.cosine_l**2 - wave.cosine_m**2, 0.0, 1.0))
+    sine_squared = (wave.cosine_l**2 + wave.cosine_m**2) / wave.image_index**2
+    cosine = np.sqrt(np.clip(1.0 - sine_squared, 0.0, 1.0))
     return float(np.average(cosine**3, weights=wave.amplitude))
 
 

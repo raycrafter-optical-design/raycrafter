@@ -113,6 +113,46 @@ def test_what_went_wrong_is_said_in_the_panel():
     late_panel.stop()
 
 
+def test_a_failure_is_not_kept():
+    """Its process may have run out of memory: asked for again, it is worked out again."""
+    outcomes = ["out of memory", None]
+
+    def build(design: dict) -> str:
+        wrong = outcomes.pop(0)
+        if wrong:
+            raise RuntimeError(wrong)
+        return "images"
+
+    late_panel = LatePanel(build, lambda: None)
+    late_panel.set_design(A, {})
+    assert "out of memory" in (late_panel.ask_for(A, 5.0) or "")
+    assert late_panel.finished(A) is None
+    assert late_panel.ask_for(A, 5.0) == "images"
+    late_panel.stop()
+
+
+def test_work_that_was_stopped_is_no_failure_of_a_design_come_back_to():
+    """A to B and back to A before the stopped work has ended."""
+    started, go_on = [], threading.Event()
+
+    def build(design: dict) -> str:
+        started.append(design["name"])
+        if len(started) == 1:
+            go_on.wait(5.0)
+            raise RuntimeError("stopped")
+        return "images"
+
+    late_panel = LatePanel(build, lambda: None)
+    late_panel.set_design(A, {"name": "A"})
+    late_panel.ask_for(A, 0.0)
+    wait_until(lambda: started == ["A"])
+    late_panel.set_design(B, {"name": "B"})
+    late_panel.set_design(A, {"name": "A"})
+    threading.Timer(0.1, go_on.set).start()
+    assert late_panel.ask_for(A, 5.0) == "images"
+    late_panel.stop()
+
+
 def test_the_room_for_it_is_found_and_filled():
     report = f"<body>{pending_html(A)}</body>"
     assert waiting_key(report) == A and waiting_key("<body></body>") == ""

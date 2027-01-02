@@ -80,11 +80,14 @@ class BenchObjective:
         the one given or assumed is too short for that.
     field_mm : float
         The width of the scan at the sample: 2 x focal length x sine of the angle.
+    given_mm : float or None
+        The focal length the user gave, also where the one on the bench is longer.
     """
 
     focal_length_mm: float
     chosen: str
     field_mm: float
+    given_mm: float | None = None
 
     @property
     def words(self) -> str:
@@ -105,7 +108,9 @@ def objective_for(
     shortest = 0.5 * light_width_mm / LARGEST_NA
     if wanted < shortest * (1.0 - 1e-9):
         wanted, chosen = math.ceil(10.0 * shortest) / 10.0, SHORTEST
-    return BenchObjective(wanted, chosen, 2.0 * wanted * math.sin(math.radians(angle_deg)))
+    return BenchObjective(
+        wanted, chosen, 2.0 * wanted * math.sin(math.radians(angle_deg)), given_mm
+    )
 
 
 def with_real_objective(state: OpticalState, light: Light, focal_mm: float) -> OpticalState:

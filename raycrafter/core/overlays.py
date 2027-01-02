@@ -52,6 +52,7 @@ from raycrafter.core.state import (
     BeamField,
     ObjectPoint,
     OpticalState,
+    PlacedLens,
     VignettingFactors,
 )
 from raycrafter.core.stop import (
@@ -532,6 +533,14 @@ def _add_cardinal_points(state: OpticalState, result: Annotations) -> None:
         OverlayLength("bfl", f"BFL {rear['F2'] - last_z:.1f} mm", last_z, rear["F2"]),
     ]
     last_element_z = state.last_back_z_ignoring_mirrors()  # along the path: a fold adds nothing
+    last_lens = lenses[-1]
+    if (
+        isinstance(last_lens, PlacedLens)
+        and last_lens.is_objective_to_sample
+        and last_lens.objective is not None
+    ):  # from its front face
+        front_z = last_lens.z + last_lens.objective.front_behind_plane_mm
+        last_element_z = max(last_element_z, front_z)
     working = state.image_z - last_element_z
     result.lengths.append(
         OverlayLength("working_distance", f"WD {working:.1f} mm", last_element_z, state.image_z)

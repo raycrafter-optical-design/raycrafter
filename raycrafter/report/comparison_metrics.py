@@ -17,6 +17,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+import numpy as np
+
 from raycrafter.core import availability
 from raycrafter.core.availability import collects_light
 from raycrafter.core.collimation import compute_collimation
@@ -25,7 +27,7 @@ from raycrafter.core.field_sweep import smallest_common_spot
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.focal_bow import is_large
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.own_focus import ignores_field_curvature
+from raycrafter.core.own_focus import ignores_field_curvature, sharing_focus
 from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
@@ -250,8 +252,11 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
             at_image.compute_wavefront_vs_field().sheet if ignores_field_curvature(state) else None
         )
         if sheet is not None and not sheet.is_counted:
-            radii = [float(smallest_common_spot([each])[1][0]) for each in spots if each.has_light]
-            spot = replace(spot, rms_radius=max(radii))
+            radii = [
+                smallest_common_spot([spots[n] for n in sharing_focus(state.fields, number)])[1]
+                for number in range(len(spots))
+            ]
+            spot = replace(spot, rms_radius=float(np.nanmax(np.concatenate(radii))))
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:

@@ -100,8 +100,11 @@ class RelayDesign(FoundDesign):
 
     @property
     def given_objective_mm(self) -> float | None:
-        """The focal length of the objective if the user gave it."""
+        """The focal length of the objective if the user gave it: theirs, by which the bow was judged,
+        also where the bench has a longer one that takes the light in air."""
         objective = self.objective
+        if objective and objective.given_mm is not None:
+            return float(objective.given_mm)
         return objective.focal_length_mm if objective and objective.chosen == GIVEN else None
 
     @property

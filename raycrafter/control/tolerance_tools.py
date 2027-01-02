@@ -104,7 +104,8 @@ class ToleranceTools:
         tolerances of every lens without its own (decentre and gap: of every mirror too).
         mirror_coarse_tilt_deg and mirror_fine_tilt_deg: how far a mirror's angles are left off after
         coarse alignment only (10 arcminutes) and after fine alignment (3); results are given for both,
-        and finer may be possible, depending on skill and equipment. mount sets those three by kind of mount:
+        and finer may be possible, depending on skill and equipment. mount sets
+        decentre_mm, tilt_deg and gap_mm by kind of mount:
         thorlabs_parts (the default: SM lens tubes) or
         custom_machined (bores and holders); one given too replaces the mount's. compensator_gaps: element indices whose
         gap behind is shimmed at assembly ([] for none: the image plane alone is refocused,

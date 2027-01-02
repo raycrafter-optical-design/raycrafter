@@ -34,7 +34,7 @@ def top_note_html(result: BeamCrossingResult) -> str:
     if result.pivot_is_off_focus:
         pivot = result.offsets[0]
         said = (
-            f"The {pivot.plane.lower()} is {_beside(pivot.offset_mm)} {pivot.target}, so the "
+            f"The {html.escape(pivot.plane.lower())} is {_beside(pivot.offset_mm)} {pivot.target}, so the "
             "beams do not cross where a 4f relay would have them"
         )
     elif result.moves_noticeably:
@@ -61,13 +61,13 @@ def findings_html(result: BeamCrossingResult) -> list[str]:
         target = html.escape(pivot.target)
         near_text = _near_axis_text(near, rear.z_mm)
         if pivot.is_on_it:
-            text = f"The {pivot.plane.lower()} is on {target}, as in a 4f relay: {near_text}"
+            text = f"The {html.escape(pivot.plane.lower())} is on {target}, as in a 4f relay: {near_text}"
             if abs(near - rear.z_mm) > ON_FOCUS_MM:
                 text += " The small difference comes from aberration across the beam's width."
             findings.append(text)
         else:
             findings.append(
-                f"<b>The {pivot.plane.lower()} is {_beside(pivot.offset_mm)} {target}.</b> "
+                f"<b>The {html.escape(pivot.plane.lower())} is {_beside(pivot.offset_mm)} {target}.</b> "
                 f"In a 4f relay it is on that point, and the beams cross at {where}. "
                 f"As it is, {near_text}"
             )

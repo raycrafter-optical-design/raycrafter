@@ -78,7 +78,8 @@ from raycrafter.core.spots import (
     single_airy_radius,
     spot_from_rays,
 )
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyElement, AnyField, BeamField, OpticalState, PlacedLens
+from raycrafter.core.stop import stop_z_mm
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
@@ -687,6 +688,12 @@ def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> tuple[list[b
     )
 
 
+def is_objective_to_sample(element: AnyElement | None) -> bool:
+    """True for a datasheet objective that sends the light to the sample: its back aperture is in
+    front of its surface."""
+    return isinstance(element, PlacedLens) and element.is_objective_to_sample
+
+
 def trace_to_surface(
     state: OpticalState,
     element_index: int | None,
@@ -699,7 +706,8 @@ def trace_to_surface(
     lights that could not fill the stop.
 
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
-    front), or the image surface if ``element_index`` is None, whose clear opening is the
+    front; of an objective that sends the light to the sample its back aperture), or the image surface if
+    ``element_index`` is None, whose clear opening is the
     image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
     and ``rim_rays`` round its rim (none for 0: ``PlaneFootprint.rim_x`` is then empty).
 
@@ -739,11 +747,13 @@ def trace_to_surface(
         rectangle_half_sides_mm = clear_rectangle_half_sides_mm(element)
     previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
-    if element is None or element.surface_count:  # where the rays meet the surface
+    at_pupil = is_objective_to_sample(element)
+    if element is None or (element.surface_count and not at_pupil):  # where the rays meet it
         x, y = records["x"][surface], records["y"][surface]
-    else:  # an open aperture has no surface: carry the rays straight on to it
+    else:  # an open aperture has no surface, and an objective's back aperture is in front of its
+        # own: carry the rays straight to it
         first_surface_local_z = first_vertex_local_z(state, optic)
-        plane_z = first_surface_local_z + (element.z - state.first_surface_z())
+        plane_z = first_surface_local_z + (stop_z_mm(element) - state.first_surface_z())
         distance = plane_z - records["z"][previous]
         x, y = (
             records[name][previous]
@@ -876,7 +886,7 @@ def compute_back_aperture(
         scan_line=scan_line(state, state.selected_field_index),
         element_index=element_index,
         element_name=element.name,
-        z_mm=element.z,
+        z_mm=stop_z_mm(element) if is_objective_to_sample(element) else element.z,
         radius_mm=clear_radius_mm(element),
         rectangle_half_sides_mm=clear_rectangle_half_sides_mm(element),
         field_footprints=footprints[:field_count],

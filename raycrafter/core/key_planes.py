@@ -65,8 +65,10 @@ from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal, objective_medium_is_wrong
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
+    join_rays,
     launch_rays,
     trace_rays,
+    trace_reference_rays,
 )
 from raycrafter.core.replacement import lenses_alone
 from raycrafter.core.scanners import pair_partner, scanning_mirrors
@@ -81,6 +83,7 @@ from raycrafter.core.state import (
     is_focusing,
 )
 from raycrafter.core.stop import back_aperture_behind_mm, filled_stop
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog import whitebox
 
 FRONT_FOCAL = "front focal point"
@@ -100,6 +103,7 @@ FOCUS_SHRINK = 0.25
 FOCUS_REACH_MM = 2000.0  # a focus further than this behind the last element is not offered
 MOVE_TOLERANCE_MM = 1e-6
 WALK_SHRINK = 0.5  # the beams of a scan come together if their walk shrinks to this share
+SAME_PLACE_MM = 0.01  # the least beam walk is found to within this
 NO_GAP_MM = 1e-6  # a source gap this small is none
 # An assembly whose focal length is this many times its strongest lens's is afocal but for a
 # rounding or a little colour (#459); its lenses are looked at only past NEARLY_AFOCAL_FROM_MM.
@@ -678,56 +682,89 @@ def targets(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[K
     )
 
 
+def _bends_scanned_beams(element: AnyElement) -> bool:
+    """A lens or a curved mirror; a window only shifts the light."""
+    return is_focusing(element) and not is_window(element)
+
+
+def _scans(element: AnyElement) -> bool:
+    return isinstance(element, PlacedMirror) and element.scan is not None
+
+
 def least_walk_plane(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
     """Where the middles of the scanned beams move least across the light behind the last lens, as if
-    the first of ``moving_indices`` and all behind it were not there: in a list of one, or empty if
-    nothing scans or the beams do not come together there. The walk is the furthest any goes from
-    their mean, over the scan positions on the bench."""
-    lenses = [index for index in moving_indices if is_focusing(state.elements[index])]
+    the first lens or scanner of ``moving_indices`` and all behind it were not there: in a list of one,
+    or empty if nothing scans or the beams do not come together there. The walk is the furthest any goes from
+    their mean, over the scan positions on the bench; any whose middle is blocked is left out, and
+    the plane's name says how many."""
+    acting = [
+        index
+        for index in moving_indices
+        if _bends_scanned_beams(state.elements[index]) or _scans(state.elements[index])
+    ]
     bench = state
-    if lenses:
-        bench = replace(state, elements=state.elements[: min(lenses)])
-    last = max((i for i, each in enumerate(bench.elements) if is_focusing(each)), default=-1)
+    if acting:
+        bench = replace(state, elements=state.elements[: min(acting)])
+    last = max(
+        (i for i, each in enumerate(bench.elements) if _bends_scanned_beams(each)), default=-1
+    )
     lights = [light for light in state.fields if light.scan_angles_deg]
     if last < 0 or len(lights) < 2 or not scanning_mirrors(bench):
         return []
+    # The light is straight from each of these to the next: a window or a scanner may follow the lens.
+    surfaced = [
+        index
+        for index, element in enumerate(bench.elements)
+        if index >= last
+        and element.surface_count
+        and (_scans(element) or not bends_nothing(element))
+    ]
+    # Only behind the last scanner has the beam the whole of its scan.
+    whole_from = max(i for i, each in enumerate(surfaced) if i == 0 or _scans(bench.elements[each]))
     optic = build_optic(bench)
-    surface_number = bench.surface_range(last)[1]
     bench_offset = bench.first_surface_z() - first_vertex_local_z(bench, optic)
-    at_zero, slopes = [], []
-    for light in lights:
-        trace_rays(optic, launch_rays(bench, light, optic, np.zeros(1), np.zeros(1)))
-        surface = optic.surfaces.surfaces[surface_number]
-        x, y, z, cos_x, cos_y, cos_z, lit = (
-            float(np.ravel(getattr(surface, name))[0])
-            for name in ("x", "y", "z", "L", "M", "N", "intensity")
-        )
-        if not (lit > 0.0 and np.isfinite([x, y, cos_z]).all()):
-            continue
-        slope = np.array([cos_x, cos_y]) / cos_z
-        slopes.append(slope)
-        at_zero.append(np.array([x, y]) - slope * (z + bench_offset))
-    if len(slopes) < 2:
+    bundles = [launch_rays(bench, light, optic, np.zeros(1), np.zeros(1)) for light in lights]
+    trace_reference_rays(optic, join_rays(bundles))
+    numbers = [bench.surface_range(index)[1] for index in surfaced]
+    x, y, z, cos_x, cos_y, cos_z, lit = (
+        np.asarray(getattr(optic.surfaces, name), dtype=float)[numbers]
+        for name in ("x", "y", "z", "L", "M", "N", "intensity")
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slopes = np.stack([cos_x, cos_y], axis=-1) / cos_z[..., None]
+    at_zero = np.stack([x, y], axis=-1) - slopes * (z + bench_offset)[..., None]
+    arrive = np.all((lit > 0.0) & np.isfinite(at_zero).all(axis=-1), axis=0)
+    if arrive.sum() < 2:
         return []
-    positions, directions = (np.array(each) - np.mean(each, axis=0) for each in (at_zero, slopes))
 
-    def walk_mm(z_mm: float) -> float:
-        return float(np.hypot(*(positions + directions * z_mm).T).max())
+    def walk_mm(z_mm: float, stretch: int) -> float:
+        places = at_zero[stretch, arrive] + slopes[stretch, arrive] * z_mm
+        return float(np.hypot(*(places - places.mean(axis=0)).T).max())
 
     start_z = bench.elements[last].back_z
-    end_z = start_z + FOCUS_REACH_MM
-    found = minimize_scalar(walk_mm, bounds=(start_z, end_z), method="bounded")
-    at_z = float(found.x)
-    comes_together = walk_mm(at_z) < WALK_SHRINK * walk_mm(start_z)
-    if not comes_together or end_z - at_z < 1.0:
+    at_lens_mm = walk_mm(start_z, 0)
+    best_z, least_mm = start_z, float("inf")
+    for stretch, index in list(enumerate(surfaced))[whole_from:]:
+        from_z = bench.elements[index].back_z
+        is_last = stretch == len(surfaced) - 1
+        to_z = start_z + FOCUS_REACH_MM if is_last else bench.elements[surfaced[stretch + 1]].z
+        if to_z <= from_z:
+            continue
+        found = minimize_scalar(walk_mm, bounds=(from_z, to_z), args=(stretch,), method="bounded")
+        if float(found.fun) < least_mm:
+            best_z, least_mm = float(found.x), float(found.fun)
+    if not least_mm < WALK_SHRINK * at_lens_mm or start_z + FOCUS_REACH_MM - best_z < 1.0:
         return []
-    return [KeyPlane(at_z, LEAST_WALK, (last,), f"{LEAST_WALK}, {walk_mm(at_z):.2f} mm")]
+    blocked = int(arrive.size - arrive.sum())
+    of_all = f" ({blocked} of {arrive.size} positions blocked)" if blocked else ""
+    return [KeyPlane(best_z, LEAST_WALK, (last,), f"{LEAST_WALK}, {least_mm:.2f} mm{of_all}")]
 
 
 def least_walk_at_objective(state: OpticalState) -> list[KeyPlane]:
     """``least_walk_plane`` where the objective on the bench should have its back aperture: an objective
     from its datasheet, or an ideal lens behind others, that is the last lens; else behind the last."""
-    last = max((i for i, each in enumerate(state.elements) if is_focusing(each)), default=-1)
+    bending = (i for i, each in enumerate(state.elements) if _bends_scanned_beams(each))
+    last = max(bending, default=-1)
     lens = state.elements[last] if last >= 0 else None
     stands_last = isinstance(lens, PlacedLens) and (lens.is_objective or lens.is_ideal_thin_lens)
     return least_walk_plane(state, (last,) if stands_last else ())
@@ -813,8 +850,8 @@ def source_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> 
 
 def takes(plane: KeyPlane, anchor: Anchor) -> bool:
     """Whether this anchor can be put on this plane: on the source plane or a scanner only a
-    focal point, as an element itself (or a pair's mirror) would stand in the scanner or the
-    object. A scan lens with a scan plane puts that, not its F, on a scanner, and a scanner
+    focal point or an objective's back aperture, as an element itself (or a pair's mirror) would
+    stand in the scanner or the object. A scan lens with a scan plane puts that, not its F, on a scanner, and a scanner
     goes on the scan plane, not on that F (#529)."""
     if plane.kind == LEAST_WALK:
         return anchor.takes_scanned_beams
@@ -824,9 +861,10 @@ def takes(plane: KeyPlane, anchor: Anchor) -> bool:
         return plane.kind == SCANNER
     if anchor.is_scanner and plane.scan_plane_z_mm is not None:
         return False
+    is_focal = anchor.name.startswith("its F") or anchor.name == BACK_APERTURE_ANCHOR
     if plane.kind == SCANNER:
-        return anchor.name.startswith("its F") and not anchor.yields_to_scan_plane
-    return plane.kind != SOURCE or anchor.name.startswith("its F")
+        return is_focal and not anchor.yields_to_scan_plane
+    return plane.kind != SOURCE or is_focal
 
 
 def snap(
@@ -848,7 +886,10 @@ def snap(
     close = [candidate for candidate in candidates if candidate[0] <= tolerance_mm]
     if not close:
         return None
-    _distance, snapped_z, anchor, plane = min(close, key=lambda candidate: candidate[0])
+    # Of a focal point and the least beam walk in one place, as in a perfect relay, the exact one
+    _distance, snapped_z, anchor, plane = min(
+        close, key=lambda each: each[0] + (SAME_PLACE_MM if each[3].kind == LEAST_WALK else 0.0)
+    )
     return snapped_z, anchor, plane
 
 

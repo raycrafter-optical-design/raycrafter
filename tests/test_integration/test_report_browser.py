@@ -276,7 +276,7 @@ def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_
     page.goto(path.as_uri())
     card = page.locator("#card-scan_map")
     assert card.locator(".scan-map-view").count() == 2
-    assert card.locator(".scan-cell-text").count() == 50
+    assert card.locator(".scan-cell-text").count() == 2 * 81
     card.locator(".scan-cell").first.hover()
     said = card.locator(".chart-tip:visible").text_content()
     assert "x=-10.00°, y=-10.00°" in said and "Strehl ratio" in said and "RMS wavefront" in said

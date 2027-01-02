@@ -34,6 +34,7 @@ from raycrafter.core.own_focus import (
     ignores_field_curvature,
     moved_with_rays,
     own_shifts_mm,
+    sharing_focus,
 )
 
 # ``with_quadrature`` is called as ``wavefront.with_quadrature`` so that a test that patches it
@@ -229,7 +230,11 @@ def compute_psf(
     result.strehl, peak_mm = wave.strehl()
     result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
     if ignores_field_curvature(state):
-        result.strehl_refocused = float(at_own_focus([wave]).strehl[0])
+        # The focus is the one it shares with the same light at other wavelengths
+        others = [state.fields[n] for n in sharing_focus(state.fields, number) if n != number]
+        beside = trace_wavefronts(state, others, PSF_PUPIL_SAMPLES) if others else []
+        lit = [each for each in beside if not each.unavailable_reason]
+        result.strehl_refocused = float(at_own_focus([wave, *lit]).strehl[0])
     if not with_picture:
         return result
     half_width_mm = max(
@@ -581,7 +586,7 @@ def _judge_at_own_foci(
     pointed = with_points(
         state, [lights[n] for n in numbers], [waves[number] for number in numbers]
     )
-    _enter_own_foci(groups, dict(zip(numbers, pointed)), quality)
+    steep += _enter_own_foci(groups, dict(zip(numbers, pointed)), quality)
     for start in range(0, len(steep), FINE_FIELDS_AT_ONCE):  # as in ``judge_waves``
         batch = steep[start : start + FINE_FIELDS_AT_ONCE]
         numbers = [number for group in batch for number in group]
@@ -595,14 +600,18 @@ def _judge_at_own_foci(
 
 def _enter_own_foci(
     groups: Sequence[Sequence[int]], waves: dict[int, PupilWave], quality: WaveQuality
-) -> None:
-    """Enter in ``quality`` what each group of waves comes to at the focus they share."""
+) -> list[list[int]]:
+    """Enter in ``quality`` what each group of waves comes to at the focus they share. Returns the
+    groups that finer waves tell better (``FocusedPoint.needs_more_rays``)."""
+    need_more = []
     for group in groups:
         for number in group:
             if waves[number].unavailable_reason:
                 quality.lit[number] = False
         lit = [number for number in group if quality.lit[number]]
         found = at_own_focus([waves[number] for number in lit])
+        if found.needs_more_rays:
+            need_more.append(lit)
         for place, number in enumerate(lit):
             wave = waves[number]
             quality.rms_waves[number] = found.rms_waves[place]
@@ -618,6 +627,7 @@ def _enter_own_foci(
                 bound = strehl_upper_bound(moved_with_rays(wave, found.shift_mm))
                 quality.strehl_bound[number] = bound
                 quality.strehl[number] = reported_strehl(bound)
+    return need_more
 
 
 def _against_plane_wave(wave: PupilWave) -> PupilWave:

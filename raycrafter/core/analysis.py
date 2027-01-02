@@ -384,9 +384,9 @@ def _with_turn_in_objective(
         x, y, z = turned_at[:, which]
         system = surface.geometry.cs
         places = (z + float(system.z), x + float(system.x), y + float(system.y))
-        # The row in front of this one has a ray that is blocked before the objective
+        # A ray that is blocked in front of the objective has no point on it
         rows = tuple(
-            np.insert(row, number, np.where(np.isfinite(row[number - 1]), place, np.nan), axis=0)
+            np.insert(row, number, np.where(np.isfinite(row[number]), place, np.nan), axis=0)
             for row, place in zip(rows, places)
         )
         break

@@ -336,7 +336,7 @@ def element_html(element: AnyElement) -> str:
     A name the user gave is followed by the usual one, e.g. "Scan lens (ACT508-200-A)".
     """
     flipped = isinstance(element, PlacedLens) and element.flipped
-    notes = f" ({element.usual_name})" if element.label else ""
+    notes = f" ({html.escape(element.usual_name)})" if element.label else ""
     if isinstance(element, PlacedLens) and element.is_black_box:
         # a box turned round says which side faces the light (#299)
         notes += f" ({black_box_side_text(element)})" if flipped else ""

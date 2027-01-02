@@ -889,3 +889,11 @@ D: light is good in both maps (the RMS's colours are turned round); a cut beam i
 ### 270102 Simulated images of a scan: every depth is the focal plane in turn, and each scan point has its own focus (#649)
 D: brightness goes by the correlation of a whole block of sample with itself, not with one focal plane, averaged over the block's quarter turns and mirror images. Rob approved the issue (samples, panel, own foci); this refinement is the worker's.
 W: one plane cuts too few structures: with another seed a corner of the axons' map moved by up to 2 points, now 0.3 (all samples: under 1). The map is then of the sample in general, and a picture's own mean differs from it by up to 3 points.
+
+### 270102 One answer wherever a thing is asked (review before the merge into main)
+D: a wave too coarse at its brightest focus is traced finer (`FocusedPoint.needs_more_rays`). W: the Strehl ratio at the focus of the smallest RMS was kept without a word, 0.080 for 0.113 (scan engine, 10 deg).
+D: the focus that wavelengths share (`own_focus.sharing_focus`) holds in the PSF's title and the comparison's spot too, not only in the curves and the tolerance analysis.
+D: an objective of real lenses is known by the parallel light it gets or by the liquid it focuses into (`focal_bow._unmarked_objective`). W: the Diesel2p's bow of 15 um read 0.1.
+D: a lens swap's builds are judged on one flat plane, as its spots are. N: whether a swap on a scanning bench should leave curvature out altogether is open.
+D: a part in one housing can be centred in "What to make adjustable", by its body's key.
+X: reading an older file's `tilt_deg` as the mirrors' angle: a file of today with the default angle looks the same. It is in the changelog.

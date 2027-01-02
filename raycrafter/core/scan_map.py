@@ -184,22 +184,28 @@ def compute_scan_map_both_ways(state: OpticalState) -> tuple[ScanMapResult, Scan
     way: with field curvature and tilt counted if the first leaves them out, and left out if not
     (``own_focus``). None for the other where there is none: no map, or no focus to judge at. On the
     fine grid (Rob): a report has room for it."""
-    shown = compute_scan_map(state, GRID_SIZES[1], with_sources=True)
+    traced: list[PupilWave] = []
+    shown = compute_scan_map(state, GRID_SIZES[1], with_sources=True, traced=traced)
     if shown.unavailable_reason:
         return shown, None
     turned = copy.copy(state)
     turned.ignore_field_curvature = not ignores_field_curvature(evaluated_state(state))
-    other = compute_scan_map(turned, GRID_SIZES[1], with_sources=True)
+    other = compute_scan_map(turned, GRID_SIZES[1], with_sources=True, traced=traced)
     return shown, (other if other.at_own_foci != shown.at_own_foci else None)
 
 
 def compute_scan_map(
-    state: OpticalState, points: int = GRID_SIZES[0], with_sources: bool = False
+    state: OpticalState,
+    points: int = GRID_SIZES[0],
+    with_sources: bool = False,
+    traced: list[PupilWave] | None = None,
 ) -> ScanMapResult:
     """The Strehl ratio and RMS wavefront error of the selected field's beam over the whole of its
     scan (see the module docstring), ``points`` by ``points`` cells: on the image plane, or on the
     evaluation plane while that is separate. The plane stays where it is, so focus it first.
     ``with_sources``: say also what each cell's error is made of (``error_sources``).
+    ``traced``: an empty list, filled with the cells' waves, or those of an earlier call for the same
+    bench and points, which are then not traced again (most of the time a map takes).
 
     Raises
     ------
@@ -228,7 +234,9 @@ def compute_scan_map(
     )
     signs = field_names.axis_signs(state)  # + is the beam moving towards +x or +y
     lights = scan_grid(light, across, up, signs[across] * across_deg, signs[up] * up_deg)
-    waves = trace_wavefronts(state, lights, SWEEP_PUPIL_SAMPLES)
+    waves = traced or trace_wavefronts(state, lights, SWEEP_PUPIL_SAMPLES)
+    if traced is not None and not traced:
+        traced.extend(waves)
     lit = [not wave.unavailable_reason for wave in waves]
     quality = judge_waves(state, lights, waves, [_most_central(across_deg, up_deg, lit)])
     if quality.unavailable_reason:

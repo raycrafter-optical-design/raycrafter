@@ -610,7 +610,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `strehl` at own foci, `strehl_on_flat_plane`, `bow_mm`. `set_light` puts the choice on the state, so builds and bench judge alike.
   `c.focal_bow`: a bow in um at the sample (15 mm objective, 200 mm tube lens, water), large over `LARGE_BOW_UM`. `focal_sheet` -> `FocalSheet`:
   the same for results on the bench (`.sheet`), by `sample_scale`: what is on the bench (objective, tube lens behind the evaluation plane by
-  n / NA^2, a next scan mirror), the rest assumed. An unmarked ideal lens in an objective's place counts as one (`_ideal_objective`, #648). Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
+  n / NA^2, a next scan mirror), the rest assumed. An unmarked ideal lens in an objective's place counts as one (`_unmarked_objective`, #648). Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
   empty for a small one that counts. The sweep looks at `OTHER_SIDE` of the axis too (tilt). `ToleranceAdvice.bow_at_sample_90_um`. Not so
   judged: `c.lens_swap`, `c.gap_trials` (one flat plane). Request `largest_bow_um` (scan lens, relay): `scan_lens_task.light_for_bow` traces with one plane, so that
   `over_bow_waves` sees each angle's focus before `even_focus`; the check drops what is over (`is_over`). Relay: in 1/mm of wavefront
@@ -705,7 +705,7 @@ choose, as Zemax's plot, else -1 to 1) and
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.sine_lens` `give_sine_condition`: `PlacedLens.sine_condition`, an ideal lens (`is_paraxial`) that obeys the sine condition: height =
-  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_ideal_objective`
+  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_unmarked_objective`
   (no tool places one); project key `sine_condition`, written only where true; one way only; ZMX: written as PARAXIAL, and said.
   `both_ways` (project key `both_ways`, `placement.make_ideal_relay_lens`, `FourierLens`): the same for light from either side at any
   vergence, heights taken in its focal planes; two make an exact relay, and it may be met twice (#605).

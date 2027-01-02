@@ -37,7 +37,7 @@ import numpy as np
 from raycrafter.core.pupil_wave import PEAK_SEARCH_AIRY_RADII, PupilWave
 from raycrafter.core.reference_sphere import carried
 from raycrafter.core.scanners import has_scanners
-from raycrafter.core.state import EvaluatedState, OpticalState
+from raycrafter.core.state import AnyField, EvaluatedState, OpticalState
 
 # The search for the brightest focus, where the smallest RMS wavefront error leaves less than this
 # Strehl ratio; above it the two are the same to 0.003.
@@ -73,11 +73,15 @@ class FocusedPoint:
         The RMS wavefront error of each (waves), at the focus where the largest is smallest.
     shift_mm : float
         How far behind the plane the waves were given at that second focus is; NaN with no light.
+    needs_more_rays : bool
+        True if the brightest focus is so far from that one that these rays are too few there: the
+        Strehl ratio may be higher, and finer waves tell it.
     """
 
     strehl: np.ndarray
     rms_waves: np.ndarray
     shift_mm: float
+    needs_more_rays: bool = False
 
 
 IGNORE_CURVATURE = "Ignore field curvature and tilt"  # the tick box, wherever it stands
@@ -101,6 +105,17 @@ def set_ignore_field_curvature(state: OpticalState, ignore: bool | None) -> None
     """Choose whether field curvature and tilt are left out of what counts as blur; None leaves it
     to ``ignores_field_curvature``'s rule."""
     state.ignore_field_curvature = None if ignore is None else bool(ignore)
+
+
+def sharing_focus(lights: Sequence[AnyField], number: int) -> list[int]:
+    """The numbers of the fields that share a focus with field ``number``, itself among them: the same
+    light at other wavelengths."""
+    chosen = lights[number].wavelength_nm
+    return [
+        other
+        for other, light in enumerate(lights)
+        if replace(light, wavelength_nm=chosen, colour=None) == replace(lights[number], colour=None)
+    ]
 
 
 def best_common_focus_mm(waves: Sequence[PupilWave]) -> float:
@@ -181,13 +196,16 @@ def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:
     focused = [_without_spread(carried(wave, shift_mm)) for wave in waves]
     rms_waves = np.array([wave.rms_waves for wave in focused])
     strehl = _strehls(focused)
+    needs_more_rays = False
     is_small = strehl.min() >= SMALL_ABERRATIONS_STREHL  # not where one is NaN
     if not is_small and rms_waves.max() <= SEARCHED_UP_TO_RMS_WAVES:
         further_mm = _brightest_shift_mm(focused, rms_waves, shift_mm)
-        brightest = _strehls([_moved(wave, further_mm) for wave in focused])
+        moved = [_moved(wave, further_mm) for wave in focused]
+        needs_more_rays = not all(wave.is_resolved for wave in moved)
+        brightest = _strehls(moved)
         if np.nan_to_num(brightest).min() > np.nan_to_num(strehl).min():
             strehl = brightest
-    return FocusedPoint(strehl, rms_waves, shift_mm)
+    return FocusedPoint(strehl, rms_waves, shift_mm, needs_more_rays)
 
 
 def brightest_place(

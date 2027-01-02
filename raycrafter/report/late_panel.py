@@ -58,6 +58,8 @@ class LatePanel:
         self._asked_for = False  # the latest design's
         self._running_key = ""
         self._done: dict[str, str] = {}  # by key, the newest last
+        self._failed: dict[str, str] = {}  # likewise; worked out anew when asked for again
+        self._cancelled = False  # the work under way
         self._stopping = False
         self._thread = threading.Thread(target=self._build_when_asked, daemon=True)
         self._thread.start()
@@ -71,6 +73,7 @@ class LatePanel:
             # While the lock is held the thread cannot go from that work to the next, so it is not
             # the next that is stopped
             if self._running_key and self._running_key != key:
+                self._cancelled = True
                 self._cancel()
             self._changed.notify_all()
 
@@ -89,11 +92,17 @@ class LatePanel:
         """
         with self._changed:
             if key == self._key and key not in self._done:
+                self._failed.clear()
                 self._asked_for = True
                 self._changed.notify_all()
             self._changed.wait_for(
-                lambda: key in self._done or key != self._key or self._stopping, timeout_s
+                lambda: (
+                    key in self._done or key in self._failed or key != self._key or self._stopping
+                ),
+                timeout_s,
             )
+            if key in self._failed:
+                return self._failed[key]
             if key not in self._done and key != self._key:
                 raise KeyError(key)
             return self._done.get(key)
@@ -117,7 +126,7 @@ class LatePanel:
                 if self._stopping:
                     return
                 key, design = self._key, self._design
-                self._running_key = key
+                self._running_key, self._cancelled = key, False
             try:
                 panel = self._build(design)
             except Exception as error:  # shown in the panel, unless it was stopped
@@ -128,7 +137,11 @@ class LatePanel:
                 failed = False
             with self._changed:
                 self._running_key = ""
-                if failed and key != self._key:
+                if failed:
+                    # Not kept: the process may have run out of memory, and do it the next time
+                    if not self._cancelled and key == self._key:
+                        self._failed, self._asked_for = {key: panel}, False
+                        self._changed.notify_all()
                     continue
                 self._done.pop(key, None)
                 self._done[key] = panel

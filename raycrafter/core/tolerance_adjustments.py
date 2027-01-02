@@ -33,10 +33,12 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
+from raycrafter.core.assembly_errors import body_index
 from raycrafter.core.build_model import MANY_RAYS, BuildModel, imaging_model
 from raycrafter.core.evaluation_plane import evaluation_z
 from raycrafter.core.gaps import air_gaps, touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
+from raycrafter.core.sealed_parts import sealed_indices
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import build_name, error_terms
 from raycrafter.core.tolerancing import (
@@ -226,7 +228,13 @@ def _choices(state: OpticalState, model: BuildModel) -> list[_Choice]:
             kinds = {CENTRING: CENTRING_SPAN_MM}
         else:
             kinds = {}
-        name = build_name(state, index)
+        # A part in one housing is centred as one body, whose errors have a key of their own
+        members = sealed_indices(state, index)
+        moved = index
+        if members is not None:
+            moved = body_index(members[0])
+            kinds = {CENTRING: CENTRING_SPAN_MM} if index == members[0] else {}
+        name = build_name(state, moved)
         spans = {kind: (name, -span, span) for kind, span in kinds.items()}
         if index + 1 < len(state.elements) and index not in fixed_gaps:
             behind = state.elements[index + 1]
@@ -235,7 +243,7 @@ def _choices(state: OpticalState, model: BuildModel) -> list[_Choice]:
             between = f"{name} → {build_name(state, index + 1)}"
             spans[GAP] = (between, -shorter_mm, GAP_SEARCH_SPAN_MM)
         for kind, (part, lowest, highest) in spans.items():
-            wanted = [(index, error) for error in _ERRORS_OF[kind]]
+            wanted = [(index if kind == GAP else moved, error) for error in _ERRORS_OF[kind]]
             columns = [
                 model.coordinates.index(each) for each in wanted if each in model.coordinates
             ]

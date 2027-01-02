@@ -171,6 +171,12 @@ def diffracting_rims(state: OpticalState, lights: Sequence[AnyField]) -> list[li
         trace_through(optic, join_rays(bundles))
     # (surfaces, rays, 3): where each ray met each surface, in the system's coordinates.
     points = np.stack([np.asarray(getattr(optic.surfaces, axis), float) for axis in "xyz"], axis=-1)
+    for number, surface in enumerate(optic.surfaces.surfaces):
+        # An objective in a wrong medium records its rays at its front, where they have narrowed.
+        turned_at = getattr(surface.interaction_model, "turned_at", None)
+        if turned_at is not None:
+            system = surface.geometry.cs
+            points[number] = turned_at.T + [float(system.x), float(system.y), float(system.z)]
     at_first_lens = first_lens_landing(state, optic)
     pupil_mm = exit_pupil_distance_mm(state)
     with_aperture = [
