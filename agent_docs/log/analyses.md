@@ -901,3 +901,5 @@ X: reading an older file's `tilt_deg` as the mirrors' angle: a file of today wit
 ### 270102 Simulated 2-photon images: nine different fields of view, and cells with nuclei (#649)
 D: Rob asked for the title, for pictures that differ slightly, for gaps in the page's colour, and for cells as they look under two photons. W: nine copies of one piece looked odd.
 D: the pieces are picked by a search over the block (`CELL_PIECES` and the like), not at random: brightness must differ by the scan alone. A dim nucleus makes cells lose more than the filled balls did.
+D: the cells follow a published figure that Rob gave (GCaMP, mouse cortex): thin rims, pear shapes, a few bright throughout, a grainy glow between them. The glow is not counted, or the numbers would be of the neuropil. N: bodies in that figure are some 15 um across; Rob's issue says 30.
+D: the card is there at once with placeholders. Rob looked for it while it was worked out and thought it was missing.

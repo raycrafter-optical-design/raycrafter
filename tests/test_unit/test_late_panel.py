@@ -154,9 +154,9 @@ def test_work_that_was_stopped_is_no_failure_of_a_design_come_back_to():
 
 
 def test_the_room_for_it_is_found_and_filled():
-    report = f"<body>{pending_html(A)}</body>"
+    report = f"<body>{pending_html(A, '<div>black</div>')}<p>after</p></body>"
     assert waiting_key(report) == A and waiting_key("<body></body>") == ""
-    assert filled_in(report, A, "images") == "<body><div>images</div></body>"
+    assert filled_in(report, A, "images") == "<body><div>images</div><p>after</p></body>"
 
 
 # ---------------------------------------------------------------------------- as it is served

@@ -778,11 +778,14 @@ def test_the_live_page_fills_the_images_in_when_they_are_ready(browser):
             time.sleep(0.05)
         page.goto(server.url)
         card = page.locator("#card-two_photon_images")
-        assert "Working it out…" in card.inner_text()
+        for words in ("Image", "Map", "Graph"):
+            assert card.get_by_text(f"{words} generating…").first.is_visible()
+        height = card.bounding_box()["height"]
         assert page.locator("#card-two_photon svg").count() >= 1  # the rest is there
         ready.set()
-        card.locator(".scan-picture").first.wait_for(timeout=10_000)
-        assert card.locator(".chart svg").count() >= 1 and "Working" not in card.inner_text()
+        card.locator("button.scan-picture").first.wait_for(timeout=10_000)
+        assert card.locator(".chart svg").count() >= 1 and "generating" not in card.inner_text()
+        assert card.bounding_box()["height"] == pytest.approx(height, abs=150)  # the notes come
         card.locator(".scan-picture").first.click()
         assert page.locator("#enlarged").is_visible()
         assert errors == []

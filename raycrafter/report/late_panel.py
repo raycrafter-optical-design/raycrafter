@@ -20,7 +20,7 @@ import re
 import threading
 from collections.abc import Callable
 
-from raycrafter.report.two_photon_images_report import pending_html
+from raycrafter.report.two_photon_images_report import PENDING_ENDS, pending_html
 
 KEPT = 4  # panels, of at most 2 MB each
 _KEY = re.compile(r'<div class="late-panel" data-key="([0-9a-f]+)">')
@@ -34,7 +34,12 @@ def waiting_key(report: str) -> str:
 
 def filled_in(report: str, key: str, panel: str) -> str:
     """A report with its panel in the room left for it."""
-    return report.replace(pending_html(key), f"<div>{panel}</div>", 1)
+    before, opening, rest = report.partition(
+        pending_html(key).removesuffix(f"</div>{PENDING_ENDS}")
+    )
+    if not opening:
+        return report
+    return f"{before}<div>{panel}</div>{rest.partition(PENDING_ENDS)[2]}"
 
 
 class LatePanel:

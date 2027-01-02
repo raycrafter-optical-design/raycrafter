@@ -245,7 +245,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
 - `r.two_photon_images_report` (#649): the card "Simulated 2-photon images" (key `two_photon_images`): `images_html`,
   pictures (`picture_svg`, PNGs in an SVG), contour maps (`draw_brightness_map`; hover numbers `map_dict`, read by
-  `assets/two_photon_images.js`) and the graph (`brightness_chart`: its lines are `charts.Series.silent`, not read out). `pending_html` while the live report waits for it.
+  `assets/two_photon_images.js`) and the graph (`brightness_chart`: its lines are `charts.Series.silent`, not read out). `pending_html` with `waiting_html` while the live report waits for it: black pictures with angles and scale bars, empty maps and graph, as large as they will be (`c.two_photon_images.images_to_come`).
 - Shown large: `#enlarged` (`report_page.ENLARGED`, in every page) and `assets/enlarged.js` (its one function takes the items, which to show, and options), used by `compare.js` and `two_photon_images.js`.
 - `r.scan_map_report` (#645): the map over a scan. Report: `scan_map_html`, the cells' numbers, colours and hover lines as JSON (`scan_map_dict`), drawn by `assets/scan_map.js` (`maps`: one or two, each with `views` and
   `cells[].lines` for the hover; `box`: the tick box that switches them and their `.scan-map-notes`, #647). `draw_scan_map`: the figure (plots, SVG, comparison row, where the RMS colours are shared). Card: `report_cards.scan_map_card`.

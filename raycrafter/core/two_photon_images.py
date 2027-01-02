@@ -265,7 +265,9 @@ class PreparedSample:
         # Only the distances that are used are kept: index 0 is ``-self.reach``
         near = np.arange(-self.reach, self.reach + 1)
         self.correlation = over_all_turns(sample.own_correlation(near % deep))
-        self.plane_waves = fft.rfft2(sample.filled)
+        seen = sample.filled if sample.background is None else sample.filled + sample.background
+        self.mean_seen = float(seen.mean(dtype=float))
+        self.plane_waves = fft.rfft2(seen)
 
     def look(
         self, spot: SpotVolume, planes: Sequence[SpotPlane], shown_plane: int | None = None
@@ -274,8 +276,8 @@ class PreparedSample:
         plane of the whole block (``shown_plane``). Light further off than half the block's depth meets the mean."""
         near = [plane for plane in planes if abs(plane.depth_index) <= self.reach]
         far = [plane for plane in planes if abs(plane.depth_index) > self.reach]
-        in_mean = self.mean * (spot.beyond + sum(float(plane.values.sum()) for plane in far))
-        brightness = in_mean
+        beyond = spot.beyond + sum(float(plane.values.sum()) for plane in far)
+        brightness = self.mean * beyond
         waves = np.zeros(self.plane_waves.shape[1:], np.complex128)
         for plane in near:
             values = plane.values if self.coarseness == 1 else _halved(plane.values)
@@ -286,7 +288,7 @@ class PreparedSample:
                 waves += self.plane_waves[meets] * fft.rfft2(folded).conj()
         if shown_plane is None:
             return brightness, None
-        return brightness, fft.irfft2(waves, s=(self.size, self.size)) + in_mean
+        return brightness, fft.irfft2(waves, s=(self.size, self.size)) + self.mean_seen * beyond
 
 
 def steps_um(lights: Sequence[FocusedLight], finer: float = 1.0) -> tuple[float, float]:
@@ -336,6 +338,30 @@ def images_fingerprint(state: OpticalState) -> str:
     return whole_fingerprint(state)
 
 
+def images_to_come(state: OpticalState, kinds: Sequence[SampleKind] = SAMPLES) -> TwoPhotonImages:
+    """What is known before anything is worked out: the samples, the scan positions, and that there
+    is no spot at any of them yet; or why there will be nothing. At once."""
+    state = evaluated_state(state)
+    result = TwoPhotonImages(
+        state.selected_field.wavelength_nm, sample_names=[kind.name for kind in kinds]
+    )
+    result.unavailable_reason = two_photon_images_reason(state)
+    pair = map_scanners(state)
+    if result.unavailable_reason or pair is None:
+        return result
+    mirrors = scanners.scanning_mirrors(state)
+    result.across_deg, result.up_deg = (
+        np.linspace(-1.0, 1.0, GRID_POINTS) * _largest_angle_deg(mirrors[number]) for number in pair
+    )
+    names = field_names.axis_names(state)
+    result.across_name, result.up_name = (names[number] for number in pair)
+    shown = list(range(0, GRID_POINTS, 2))
+    result.picture_rows = result.picture_columns = shown
+    result.picture_um = [kind.picture_um for kind in kinds]
+    result.pictures = [_on_one_scale({}, len(shown)) for _kind in kinds]
+    return result
+
+
 def compute_two_photon_images(
     state: OpticalState,
     kinds: Sequence[SampleKind] = SAMPLES,
@@ -354,21 +380,14 @@ def compute_two_photon_images(
         If ``should_stop``, which is asked before each plane, says so.
     """
     state = evaluated_state(state)
-    selected = state.selected_field
-    result = TwoPhotonImages(selected.wavelength_nm, sample_names=[kind.name for kind in kinds])
-    result.unavailable_reason = two_photon_images_reason(state)
+    result = images_to_come(state, kinds)
     pair = map_scanners(state)
     if result.unavailable_reason or pair is None:
         return result
     across, up = pair
-    mirrors = scanners.scanning_mirrors(state)
-    angles = [
-        np.linspace(-1.0, 1.0, GRID_POINTS) * _largest_angle_deg(mirrors[number]) for number in pair
-    ]
+    angles = result.across_deg, result.up_deg
+    selected = state.selected_field
     signs = field_names.axis_signs(state)
-    names = field_names.axis_names(state)
-    result.across_deg, result.up_deg = angles
-    result.across_name, result.up_name = names[across], names[up]
     fields = scan_grid(selected, across, up, signs[across] * angles[0], signs[up] * angles[1])
     lights = _all_as_objective(lights_at_focus(state, fields))
     corners = [fields[0], fields[-1]]
@@ -378,7 +397,7 @@ def compute_two_photon_images(
     found = [light for light in lights if not isinstance(light, str)]
     result.missing_reason = next((light for light in lights if isinstance(light, str)), "")
     if not found:
-        result.unavailable_reason = result.missing_reason
+        result.unavailable_reason, result.pictures = result.missing_reason, []
         return result
     spots = [
         None if isinstance(light, str) else replace(light, should_stop=should_stop)
@@ -390,6 +409,7 @@ def compute_two_photon_images(
         result.unavailable_reason = LONG_SPOT_REASON.format(
             length=float(f"{length_um:.2g}"), limit=LONGEST_SPOT_UM
         )
+        result.pictures = []
         return result
     steps = steps_um(found, finer)
     reach_um = max(SpotVolume.reach_um(light) for light in found)
@@ -412,9 +432,7 @@ def _look_everywhere(
 ) -> None:
     """Work out the brightness of every sample at every scan point, and the images at nine of them."""
     points = (result.up_deg.size, result.across_deg.size)
-    shown = list(range(0, GRID_POINTS, 2))
-    result.picture_rows = result.picture_columns = shown
-    result.picture_um = [kind.picture_um for kind in kinds]
+    shown = result.picture_rows
     strehl, through = np.full(points, np.nan), np.full(points, np.nan)
     signal = np.full((len(kinds), *points), np.nan)
     images: list[dict[tuple[int, int], np.ndarray]] = [{} for _kind in kinds]

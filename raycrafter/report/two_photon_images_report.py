@@ -5,8 +5,8 @@ contour map of its brightness; then one graph, of brightness against the Strehl 
 picture shows it larger (``assets/enlarged.js``), and ``assets/two_photon_images.js`` reads the maps
 out under the pointer.
 
-It takes some 15 seconds, so the live report shows ``pending_html`` in its place until it is worked out
-(``raycrafter.report.late_panel``).
+It takes some 15 seconds, so the live report shows the card with everything but the results
+(``waiting_html``) until they are there (``raycrafter.report.late_panel``).
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import io
 from dataclasses import replace
 
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.contour import ContourSet
 from matplotlib.figure import Figure
 from PIL import Image
@@ -31,6 +32,7 @@ from raycrafter.core.two_photon_images import (
     compute_two_photon_images,
     falling_line,
     images_fingerprint,
+    images_to_come,
     two_photon_images_reason,
     values_between,
 )
@@ -44,20 +46,15 @@ SUBTITLE = (
     "Simulated samples, {wavelength:g} nm, the same laser power everywhere &middot; each scan position "
     "at its own best focus, so field curvature and tilt do not count"
 )
-LEFT_OUT_NOTE = (
-    "The samples are invented. Not counted: scattering and absorption in the tissue, "
-    "noise, bleaching, saturation, and light lost on the way to the detector."
+WAITING_TEXT = "Generating the images: this takes some 15 seconds. The rest of the page is ready."
+IMAGE_WAITING, MAP_WAITING, GRAPH_WAITING = (
+    f"{each} generating…" for each in ("Image", "Map", "Graph")
 )
-POWER_NOTE = (
-    "More laser power brings the brightness back (1/√brightness times as much: rest on a map to "
-    "read it), but not the detail."
+PENDING_ENDS = "<!-- late-panel ends -->"
+GRAPH_HEAD = (
+    '<p class="scan-images-head">Brightness against the Strehl ratio, at this design\'s scan '
+    "positions</p>"
 )
-OTHER_ABERRATIONS_NOTE = (
-    "The lines are for this design's aberrations: other kinds, at the same Strehl ratio, give "
-    "other lines. Light that is cut off is left out of them, as it dims the image without lowering the "
-    "Strehl ratio; the pictures and maps have it in."
-)
-WAITING_TEXT = "Working it out… This takes some 15 seconds; the rest of the page is ready."
 # A picture, in the units of its drawing
 PATCH, GUTTER = 200, 12  # the page shows through the gutters: these are separate fields of view
 SCALE_BARS_UM = (5.0, 10.0, 20.0, 50.0)
@@ -94,9 +91,31 @@ def late_key_of_state(state: OpticalState) -> str:
     return "" if two_photon_images_reason(state) else images_fingerprint(state)
 
 
-def pending_html(key: str) -> str:
-    """What stands in the card until it is worked out; ``assets/late_panel.js`` asks for it by its key."""
-    return f'<div class="late-panel" data-key="{key}"><p class="late-wait">{WAITING_TEXT}</p></div>'
+def pending_html(key: str, waiting: str = "") -> str:
+    """What stands in the card until it is worked out (``waiting``: ``waiting_html``);
+    ``assets/late_panel.js`` asks for the rest by its key."""
+    return f'<div class="late-panel" data-key="{key}">{waiting}</div>{PENDING_ENDS}'
+
+
+def waiting_html(model: OpticalModel) -> str:
+    """The card before its results: black pictures with their angles and scale bars, and maps and a graph
+    with nothing in them, as large as they will be, so that the page does not move."""
+    result = images_to_come(replace(model.state, evaluation_plane_separate=False))
+    if result.unavailable_reason:
+        return f'<p class="late-wait">{html.escape(result.unavailable_reason)}</p>'
+    empty_map = figures.figure_to_inline_svg(_map_axes(result)[0], crop=False)
+    columns = "".join(
+        f'<figure class="scan-image"><figcaption>{html.escape(name)}</figcaption>'
+        f'<div class="scan-picture waiting">{picture_svg(result, which, waiting=True)}</div>'
+        f'<div class="brightness-map waiting">{empty_map}'
+        f'<span class="late-label">{MAP_WAITING}</span></div></figure>'
+        for which, name in enumerate(result.sample_names)
+    )
+    return (
+        f'<p class="late-wait" role="status">{WAITING_TEXT}</p>'
+        f'<div class="scan-images">{columns}</div>{GRAPH_HEAD}<div class="strehl-graph waiting">'
+        f'{chart_html(_graph([], 0.0))}<span class="late-label">{GRAPH_WAITING}</span></div>'
+    )
 
 
 def images_html(result: TwoPhotonImages) -> str:
@@ -111,11 +130,10 @@ def images_html(result: TwoPhotonImages) -> str:
     if result.missing_reason:
         reason = result.missing_reason
         notes.append(f"No spot at some scan positions: {reason[0].lower()}{reason[1:]}.")
-    notes += [POWER_NOTE, OTHER_ABERRATIONS_NOTE, LEFT_OUT_NOTE]
     return (
         f'<div class="scan-images">{columns}</div>'
-        '<p class="scan-images-head">Brightness against the Strehl ratio, at this design\'s scan '
-        f"positions</p>{chart_html(brightness_chart(result))}{figures.notes_html(notes)}"
+        f'{GRAPH_HEAD}<div class="strehl-graph">{chart_html(brightness_chart(result))}</div>'
+        f"{figures.notes_html(notes) if notes else ''}"
     )
 
 
@@ -131,9 +149,9 @@ def _picture_html(result: TwoPhotonImages, which: int) -> str:
     )
 
 
-def picture_svg(result: TwoPhotonImages, which: int) -> str:
+def picture_svg(result: TwoPhotonImages, which: int, waiting: bool = False) -> str:
     """The images at 3 x 3 scan positions, each where it lies in the scan, with its angles on it and
-    one scale bar."""
+    one scale bar. ``waiting``: black ones, which say that they are to come."""
     pictures = result.pictures[which]
     rows, columns = pictures.shape[:2]
     pitch = PATCH + GUTTER
@@ -144,7 +162,9 @@ def picture_svg(result: TwoPhotonImages, which: int) -> str:
             x, y = column * pitch, (rows - 1 - row) * pitch  # + is up
             image = pictures[row, column]
             seen = np.isfinite(image).all()
-            if seen:
+            if waiting:
+                parts.append(f'<rect x="{x}" y="{y}" width="{PATCH}" height="{PATCH}"/>')
+            elif seen:
                 parts.append(
                     f'<image x="{x}" y="{y}" width="{PATCH}" height="{PATCH}" '
                     f'href="{_png_address(image[::-1])}"/>'
@@ -158,6 +178,11 @@ def picture_svg(result: TwoPhotonImages, which: int) -> str:
             label = _position_text(result, result.picture_rows[row], result.picture_columns[column])
             parts.append(f'<text x="{x + 7}" y="{y + 19}">{html.escape(label)}</text>')
     parts.append(_scale_bar(result.picture_um[which], wide, high))
+    if waiting:
+        parts.append(
+            f'<text x="{wide / 2}" y="{high / 2 + 7}" text-anchor="middle" '
+            f'style="font-size: 21px">{IMAGE_WAITING}</text>'
+        )
     title = html.escape(f"{result.sample_names[which]} at nine positions of the scan")
     return (
         f'<svg viewBox="0 0 {wide} {high}" role="img" aria-label="{title}">{"".join(parts)}</svg>'
@@ -205,10 +230,7 @@ def contour_step(result: TwoPhotonImages) -> float:
 def draw_brightness_map(result: TwoPhotonImages, which: int, step: float) -> Figure:
     """A sample's brightness over the scan as filled contours ``step`` apart, with labelled lines; the
     dots are where it was worked out."""
-    figure = Figure(figsize=MAP_SIZE)
-    axes = figure.add_axes(MAP_PLACE)
-    figures.style_axes(axes)
-    axes.grid(False)
+    figure, axes = _map_axes(result)
     across, up = result.across_deg, result.up_deg
     values = values_between(result, result.brightness[which], DRAWN_POINTS)
     levels = step * np.arange(round(1.0 / step) + 1)
@@ -236,11 +258,23 @@ def draw_brightness_map(result: TwoPhotonImages, which: int, step: float) -> Fig
     places = np.meshgrid(across, up)
     inks = [ink_on(_colour(each)) for each in np.nan_to_num(result.brightness[which]).ravel()]
     axes.scatter(*places, s=5, c=inks, linewidths=0, clip_on=False, zorder=3)
+    return figure
+
+
+def _map_axes(result: TwoPhotonImages) -> tuple[Figure, Axes]:
+    """A map with its angles and nothing in it."""
+    figure = Figure(figsize=MAP_SIZE)
+    axes = figure.add_axes(MAP_PLACE)
+    figures.style_axes(axes)
+    axes.grid(False)
+    across, up = result.across_deg, result.up_deg
+    axes.set_xlim(across[0], across[-1])
+    axes.set_ylim(up[0], up[-1])
     axes.set_xticks(across, angle_ticks(across))
     axes.set_yticks(up, angle_ticks(up))
     axes.set_xlabel(axis_label(result.across_name))
     axes.set_ylabel(axis_label(result.up_name))
-    return figure
+    return figure, axes
 
 
 def _label_places(lines: ContourSet, half_x: float, half_y: float) -> list[tuple[float, float]]:
@@ -313,10 +347,15 @@ def brightness_chart(result: TwoPhotonImages) -> Chart:
             series.append(Series(name, line_x, line_y, colour, silent=True))
         series.append(Series(name, strehl, brightness, colour, width=0.0, marker=marker))
     lowest = 0.1 * np.floor(10.0 * max(float(np.nanmin(strehl)) - 0.02, 0.0))
+    return _graph(series, min(float(lowest), 0.9))
+
+
+def _graph(series: list[Series], lowest: float) -> Chart:
+    """The graph with some lines in it, from a Strehl ratio of ``lowest``."""
     return Chart(
         "Strehl ratio",
         "brightness (% of the best)",
-        (min(float(lowest), 0.9), 1.0),
+        (lowest, 1.0),
         (0.0, 104.0),
         series,
         max_height_px=340,

@@ -224,7 +224,9 @@ def two_photon_cards(model: OpticalModel, late: bool = False) -> list[str]:
                 two_photon_images_report.CARD_KEY,
                 two_photon_images_report.TITLE,
                 two_photon_images_report.SUBTITLE.format(wavelength=spot.wavelength_nm),
-                two_photon_images_report.pending_html(key)
+                two_photon_images_report.pending_html(
+                    key, two_photon_images_report.waiting_html(model)
+                )
                 if late
                 else two_photon_images_report.images_card_body(model),
                 "span-6",

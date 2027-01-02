@@ -39,13 +39,13 @@
 
   // For a part of the page; late_panel.js calls it for what comes later.
   globalThis.raycrafterDrawImages = root => {
-    const buttons = [...root.querySelectorAll('.scan-picture')];
+    const buttons = [...root.querySelectorAll('.scan-picture:not(.waiting)')];
     const items = buttons.map(button => ({ title: button.dataset.title, plot: button.querySelector('svg') }));
     buttons.forEach((button, index) => button.addEventListener('click', () => {
       button.focus();  // Safari gives a clicked button no focus
       globalThis.raycrafterEnlarge(items, index, { others: 'other samples', closesOnPlot: true });
     }));
-    root.querySelectorAll('.brightness-map').forEach(holder => {
+    root.querySelectorAll('.brightness-map:not(.waiting)').forEach(holder => {
       readOut(holder, JSON.parse(holder.querySelector('script').textContent));
     });
   };

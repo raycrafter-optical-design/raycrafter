@@ -29,7 +29,6 @@ from raycrafter.core.two_photon_samples import (
     CELL_DIAMETER_UM,
     CELLS,
     DENDRITES,
-    NUCLEUS_LABEL,
     SAMPLES,
     Sample,
     SampleKind,
@@ -185,8 +184,10 @@ def structures_shown(kind: SampleKind, steps: tuple[float, float], size: int) ->
 def test_the_pictures_agree_with_the_map():
     """The mean over the structures of the pieces shown, at the edges over the middle, although each
     is another piece."""
-    images, lights = real_images(), lights_along_x(scan_bench())
-    for which, kind in enumerate(SAMPLES):
+    counted = [replace(kind, background=None) for kind in SAMPLES]
+    images, lights = compute_two_photon_images(scan_bench(), counted), lights_along_x(scan_bench())
+    np.testing.assert_array_equal(images.brightness, real_images().brightness)
+    for which, kind in enumerate(counted):
         pictures = images.pictures[which]
         structures = structures_shown(kind, steps_um(lights), pictures.shape[-1])
         seen = np.sum(pictures * structures, axis=(2, 3)) / structures.sum(axis=(2, 3))
@@ -270,20 +271,30 @@ def test_a_cell_is_a_bright_rim_round_a_dim_nucleus():
     assert len(bodies) == len(nuclei) and all(each.replaces for each in nuclei)
     for body, nucleus in zip(bodies, nuclei):
         ends = np.array(body.start), np.array(body.end)
-        assert np.linalg.norm(ends[1] - ends[0]) + 2.0 * body.start_radius == pytest.approx(
-            CELL_DIAMETER_UM
-        )
+        length = np.linalg.norm(ends[1] - ends[0]) + body.start_radius + body.end_radius
+        assert length == pytest.approx(CELL_DIAMETER_UM)
         x, y, z = 0.5 * (np.array(nucleus.start) + np.array(nucleus.end))
         deep, rows, columns = sample.filled.shape
         row = sample.filled[
             round(z / sample.depth_step_um) % deep, round(y / sample.step_um) % rows
         ]
         middle = round(x / sample.step_um)
-        assert row[middle % columns] == pytest.approx(NUCLEUS_LABEL * body.label, abs=0.01)
+        assert row[middle % columns] == pytest.approx(nucleus.label, abs=0.01)
         way = (middle + np.arange(round(18.0 / sample.step_um))) % columns
         assert row[way].max() == pytest.approx(body.label, abs=0.02)  # the rim
-    labels = [body.label for body in bodies]
-    assert min(labels) < 0.65 and max(labels) > 0.95
+    dim = [each.label < 0.2 * body.label for body, each in zip(bodies, nuclei)]
+    assert 0.75 < np.mean(dim) < 1.0  # a few are bright throughout
+
+
+def test_round_the_cells_is_a_glow_that_leaves_them_and_other_cells_out():
+    sample = make_sample(CELLS, 0.5, 1.0)
+    round_them = sample.background
+    assert round_them is not None and round_them.shape == sample.filled.shape
+    assert round_them[sample.filled > 0.5].max() < 0.5  # only half filled voxels have both
+    assert 0.08 < np.median(round_them[sample.filled == 0.0]) < 0.15
+    assert 0.02 < np.mean((sample.filled == 0.0) & (round_them < 1e-3)) < 0.15  # the shadows
+    finer = make_sample(CELLS, 0.375, 1.0).background
+    assert finer is not None and finer.mean() == pytest.approx(round_them.mean(), rel=0.03)
 
 
 def test_the_structures_have_the_sizes_the_report_gives():
@@ -407,8 +418,7 @@ def test_the_card_has_three_pictures_three_maps_and_one_graph():
     assert page.count('class="scan-picture"') == page.count('class="brightness-map"') == 3
     assert page.count('class="chart"') == 1 and page.count("data:image/png") == 27
     assert page.count(">x=-5°, y=5°<") == 3 and "20 µm" in page and page.count("10 µm") == 2
-    for word in ("scattering", "noise", "bleaching", "saturation", "invented", "laser power"):
-        assert word in page
+    assert "<li>" not in page  # no notes, unless something is wrong
 
 
 def test_a_map_reads_out_the_brightness_at_its_angles():
@@ -431,6 +441,16 @@ def test_the_maps_share_their_lines_and_an_even_one_has_none():
     result.brightness = even
     figure = draw_brightness_map(result, 0, contour_step(result))
     assert not figure.axes[0].texts
+
+
+def test_before_its_results_the_card_has_all_the_rest():
+    """Black pictures with angles and scale bars, empty maps and an empty graph."""
+    page = two_photon_images_report.waiting_html(model_of(scan_bench()))
+    for words, count in (("Image", 3), ("Map", 3), ("Graph", 1)):
+        assert page.count(f"{words} generating…") == count
+    assert page.count(">x=-5°, y=5°<") == 3 and "20 µm" in page and "no spot" not in page
+    assert page.count("<figcaption>") == 3 and page.count('class="chart"') == 1
+    assert "data:image/png" not in page
 
 
 def test_a_position_with_no_spot_says_so():

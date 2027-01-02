@@ -98,6 +98,8 @@ EXPLANATIONS = {
             "square of the Strehl ratio.",
             "Twice the laser power gives four times the signal, so a dim corner can be made bright "
             "again, as far as the tissue bears it. The blur stays.",
+            "Not counted: scattering and absorption in the tissue, noise, bleaching, saturation, and light lost "
+            "on the way to the detector.",
         ],
     ),
     "psf": (
