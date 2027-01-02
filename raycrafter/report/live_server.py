@@ -11,8 +11,10 @@ Its addresses all start with a random token, so that other web pages cannot read
 - ``/<token>/revision?after=N``: answers with the report's revision number as soon as it is
   not N, or after WAIT_S; the page asks again at once (a "long poll"). A page waiting here is
   what makes the report worth rebuilding;
+- ``/<token>/panel?key=K``: the part of the report that comes later (``late_panel``), by its key, as
+  soon as it is ready; "not yet" (204) after WAIT_S, and 404 if the design has changed;
 - ``/<token>/download``: the report as a file that needs no server (the Save button; named after the
-  design and the date).
+  design and the date), once that part is ready too.
 """
 
 from __future__ import annotations
@@ -28,10 +30,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from secrets import token_urlsafe
 from urllib.parse import parse_qs, urlsplit
 
+from raycrafter.report.late_panel import filled_in, waiting_key
 from raycrafter.report.live_report import LiveReport
 from raycrafter.report.viewer_3d import read_asset
 
 LOCAL_ADDRESS = "127.0.0.1"
+DOWNLOAD_WAIT_S = 300.0  # how long a download waits for the part that comes later
 WAIT_S = 25.0  # how long a request for the revision is held while there is nothing new
 CHECK_S = 0.2  # while holding it, how often to look whether the browser has gone away
 
@@ -51,6 +55,8 @@ def live_page(report: str, revision: int) -> str:
     """The report with a Save button in its top bar (before Print) and the script that keeps
     a served page up to date. The saved copy (``download``) has neither."""
     script = f'<script data-revision="{revision}">{read_asset("live.js")}</script>'
+    if waiting_key(report):
+        script += f"<script>{read_asset('late_panel.js')}</script>"
     before, end_of_body, after = report.rpartition("</body>")
     return f"{with_save_button(before)}{script}\n{end_of_body}{after}"
 
@@ -127,7 +133,12 @@ class LiveReportServer:
             self._wait_for_news(int(after) if after.isdigit() else -1, request.connection)
             _send(request, "text/plain", str(self.live_report.latest()[0]))
             return
-        revision, report = self.live_report.latest()
+        if page_name == "panel":
+            self._send_panel(request, parse_qs(address.query).get("key", [""])[0])
+            return
+        if page_name == "download":
+            self._wait_for_panel(request.connection)
+        revision, report = self._latest()
         if page_name == "":
             _send(request, "text/html", live_page(report, revision))
         elif page_name == "download" and revision > 0:
@@ -135,6 +146,46 @@ class LiveReportServer:
             _send(request, "text/html", report, download_name=file_name)
         else:
             request.send_error(404)
+
+    def _latest(self) -> tuple[int, str]:
+        """The newest report, with the part that comes later in it if that is ready."""
+        revision, report = self.live_report.latest()
+        key, late_panel = waiting_key(report), self.live_report.late_panel
+        panel = late_panel.finished(key) if key and late_panel is not None else None
+        return revision, report if panel is None else filled_in(report, key, panel)
+
+    def _send_panel(self, request: BaseHTTPRequestHandler, key: str) -> None:
+        """Answer with the part that comes later, once it is ready."""
+        late_panel = self.live_report.late_panel
+        deadline = time.monotonic() + WAIT_S
+        try:
+            while late_panel is not None and not self._stopping.is_set():
+                panel = late_panel.ask_for(key, CHECK_S)
+                if panel is not None:
+                    _send(request, "text/html", panel)
+                    return
+                if time.monotonic() > deadline:
+                    request.send_response(204)
+                    request.end_headers()
+                    return
+                if closed_by_browser(request.connection):
+                    return
+        except KeyError:  # the design has changed: the page will hear of a new report
+            pass
+        request.send_error(404)
+
+    def _wait_for_panel(self, connection: socket.socket) -> None:
+        """Wait until the newest report has all its parts, or for DOWNLOAD_WAIT_S."""
+        late_panel = self.live_report.late_panel
+        deadline = time.monotonic() + DOWNLOAD_WAIT_S
+        while late_panel is not None and time.monotonic() < deadline:
+            key = waiting_key(self._latest()[1])
+            if not key or self._stopping.is_set() or closed_by_browser(connection):
+                return
+            try:
+                late_panel.ask_for(key, CHECK_S)
+            except KeyError:  # the design has changed, and the report will
+                self._stopping.wait(CHECK_S)
 
     def _wait_for_news(self, shown_revision: int, connection: socket.socket) -> None:
         """Wait for a report other than ``shown_revision``, until the browser goes or WAIT_S."""

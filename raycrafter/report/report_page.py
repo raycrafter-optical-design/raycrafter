@@ -16,6 +16,12 @@ FAVICON = "data:image/png;base64," + base64.b64encode(
     (Path(__file__).parent / "assets" / "favicon.png").read_bytes()
 ).decode("ascii")
 
+# Where a plot or picture is shown large (``assets/enlarged.js``)
+ENLARGED = """<div id="enlarged" role="dialog" aria-modal="true" hidden><div class="enlarged-box">
+  <button type="button" class="enlarged-close" aria-label="Close">&times;</button>
+  <p class="enlarged-title"></p><div class="enlarged-plot"></div><span class="enlarged-hint"></span>
+</div></div>"""
+
 
 def page_html(
     title: str,
@@ -26,7 +32,13 @@ def page_html(
     legend: str,
     explanation_json: str,
     scene_scripts: str,
-    scripts: tuple[str, ...] = ("charts.js", "scan_map.js", "linked.js"),
+    scripts: tuple[str, ...] = (
+        "charts.js",
+        "scan_map.js",
+        "linked.js",
+        "enlarged.js",
+        "two_photon_images.js",
+    ),
     head_script: str = "",
     footer: str = "Click the ? beside any plot to see what it shows. Esc closes the note. "
     "Keys: j and k between sections, / to jump to a plot.",
@@ -55,6 +67,7 @@ def page_html(
 
 <div id="explain" role="dialog" hidden><button class="close" aria-label="Close">&times;</button>
   <h3></h3><div class="body"></div></div>
+{ENLARGED}
 <script id="explanation-data" type="application/json">{explanation_json}</script>
 <script>{read_asset("report.js")}</script>
 {"".join(f"<script>{read_asset(name)}</script>" for name in (*scripts, "keys.js"))}

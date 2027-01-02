@@ -181,3 +181,7 @@ W: lone and full-width plots took far more page than they said; an offset of the
 ### 261231 The tolerance verdict comes first, with the gap to shim boxed on top (Rob)
 D: "In plain terms" is the first card, before "What was checked". Must do is one box for the gap to shim, then a table with a row per part (each error's limit, what was assumed), not a paragraph per error; what else to expect is a line each.
 W: ten like paragraphs in a third of the page hid the shim, the one step that matters most.
+
+### 270102 What takes long in the live report comes after it, from a process of its own (#649)
+D: the page asks for the card by a key of what matters to it; asking starts the work, a change of key kills its process; it is put into the page with no reload. Rob allowed a button instead, which was not needed.
+W: a thread in the report's own process could not be stopped cleanly and would slow the next report. Ending the process after each card frees up to 800 MB, for about 2 s of starting it again.

@@ -38,7 +38,14 @@ CARDS_OF_SECTION = {
         "seidel",
         "incident_angles",
     ),
-    "image": ("psf", "two_photon", "two_photon_scan", "encircled_energy", "mtf"),
+    "image": (
+        "psf",
+        "two_photon",
+        "two_photon_scan",
+        "two_photon_images",
+        "encircled_energy",
+        "mtf",
+    ),
     "colour": ("colour_spot", "colour_mtf", "focal_shift"),
     "pupils": (
         "footprint_diagram",

@@ -52,6 +52,7 @@ from raycrafter.report import (
     chart_specs,
     figures,
     footprint_figures,
+    two_photon_images_report,
 )
 from raycrafter.report.crossing_report import crossing_body
 from raycrafter.report.phantom_report import detector_notes_html
@@ -181,10 +182,11 @@ def scan_map_card(model: OpticalModel) -> str:
     )
 
 
-def two_photon_cards(model: OpticalModel) -> list[str]:
-    """The cards of the two-photon spot and of its size across the scan (#595): none for light of
-    too short a wavelength, or with no focus; the second only for a design with light at several
-    angles, as it takes a few seconds."""
+def two_photon_cards(model: OpticalModel, late: bool = False) -> list[str]:
+    """The cards of the two-photon spot, of its size across the scan (#595) and of simulated images over
+    it (#649): none for light of too short a wavelength, or with no focus; the second only for a
+    design with light at several angles, as it takes a few seconds, and the third for one that
+    scans in two directions. ``late``: the third is worked out later (``late_panel``)."""
     spot = model.compute_two_photon_spot()
     if spot.unavailable_reason:
         return []
@@ -213,6 +215,19 @@ def two_photon_cards(model: OpticalModel) -> list[str]:
                 html.escape(". ".join(filter(None, [swung, missing_text(scan)]))),
                 lambda: figures.figure_to_inline_svg(draw_two_photon_scan(scan)),
                 "span-3",
+            )
+        )
+    key = two_photon_images_report.late_key(model)
+    if key:
+        cards.append(
+            card_html(
+                two_photon_images_report.CARD_KEY,
+                two_photon_images_report.TITLE,
+                two_photon_images_report.SUBTITLE.format(wavelength=spot.wavelength_nm),
+                two_photon_images_report.pending_html(key)
+                if late
+                else two_photon_images_report.images_card_body(model),
+                "span-6",
             )
         )
     return cards

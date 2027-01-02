@@ -2,6 +2,7 @@
 
 import io
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -12,13 +13,18 @@ from raycrafter.core.examples import parabolic_scan_engine, parabolic_scan_engin
 from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
-from raycrafter.report import build_report_html
+from raycrafter.report import build_report_html, two_photon_images_report
+from raycrafter.report.html_report import build_report_from_data
+from raycrafter.report.late_panel import LatePanel
+from raycrafter.report.live_report import LiveReport
+from raycrafter.report.live_server import LiveReportServer
 from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_process import _answer
 from raycrafter.report.tolerance_report import build_tolerance_report
 from tests.test_unit.test_bench_tolerances import expander
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 from tests.test_unit.test_tolerance_coverage import FOLD, folded_bench
+from tests.test_unit.test_two_photon_images import made_up_images, scan_bench
 
 
 @pytest.fixture
@@ -558,9 +564,6 @@ def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
 ):
     """Save (top right of the live report) downloads a file that opens with no server and sends
     no request to it; the live page has no floating bar."""
-    from raycrafter.report.live_report import LiveReport
-    from raycrafter.report.live_server import LiveReportServer
-
     report = build_report_html(focused_model, "Test design")
     live_report = LiveReport(lambda design: report, min_interval_s=0.1)
     live_report.set_design(focused_model.state, "Test design")
@@ -669,3 +672,122 @@ def test_a_report_with_a_part_not_checked_can_be_saved_and_an_unfinished_one_not
     page.goto(path.as_uri())
     assert page.locator("#save-button").count() == 0
     page.close()
+
+
+# ---------------------------------------- what a scan does to a two-photon image (#649)
+
+
+@pytest.fixture
+def images_page(browser, tmp_path, monkeypatch):
+    """The report of a two-photon scan, its images made up, and the errors the page raised."""
+    monkeypatch.setattr(
+        two_photon_images_report, "compute_two_photon_images", lambda state: made_up_images()
+    )
+    model = OpticalModel(empty=True)
+    model.state = scan_bench()
+    path = tmp_path / "report.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    page.wait_for_timeout(800)
+    yield page, errors
+    page.close()
+
+
+def test_the_pictures_of_a_scan_are_reached_with_tab_and_shown_large(images_page):
+    page, errors = images_page
+    pictures = page.locator(".scan-picture")
+    tops = [pictures.nth(index).bounding_box()["y"] for index in range(3)]
+    assert max(tops) - min(tops) < 2.0  # side by side
+    pictures.nth(0).focus()
+    page.keyboard.press("Tab")
+    focused = "document.activeElement.dataset.title || document.activeElement.className"
+    assert page.evaluate(focused) == "Dendrites with spines"
+    page.keyboard.press("Enter")
+    large, title = page.locator("#enlarged"), page.locator(".enlarged-title")
+    assert large.is_visible() and title.text_content() == "Dendrites with spines"
+    assert page.locator(".enlarged-plot image").count() == 9
+    wide = page.locator(".enlarged-plot svg").bounding_box()["height"]
+    assert wide > 1.4 * pictures.nth(1).bounding_box()["height"]
+    page.keyboard.press("ArrowRight")
+    assert title.text_content() == "Axons"
+    page.keyboard.press("Tab")  # stays in it
+    assert page.evaluate(focused) == "enlarged-close"
+    page.keyboard.press("Enter")
+    assert not large.is_visible() and page.evaluate(focused) == "Dendrites with spines"
+    for close in (
+        lambda: page.keyboard.press("Escape"),
+        lambda: page.locator(".enlarged-plot").click(),
+        lambda: page.mouse.click(5, 450),
+    ):
+        pictures.nth(2).click()
+        assert large.is_visible()
+        close()
+        assert not large.is_visible()
+    assert errors == []
+
+
+def test_a_map_of_the_brightness_reads_out_under_the_pointer(images_page):
+    page, errors = images_page
+    drawing = page.locator(".brightness-map svg").nth(2)
+    drawing.scroll_into_view_if_needed()
+    box = drawing.bounding_box()
+    left, bottom, width, height = two_photon_images_report.MAP_PLACE
+    for share, strehl in ((0.5, 1.0), (0.0, 0.5)):  # the middle, and the left edge
+        x = box["x"] + (left + (share + 0.002) * width) * box["width"]
+        page.mouse.move(x, box["y"] + (1.0 - bottom - 0.5 * height) * box["height"])
+        said = page.locator(".brightness-map .chart-tip").nth(2).inner_text().split("\n")
+        assert said[0].startswith(f"x={10.0 * share - 5.0:.1f}°")
+        assert said[1:] == [
+            f"{100.0 * strehl:.0f} % of the brightest scan point",
+            f"{strehl**-0.5:.2f} times the laser power makes up for it",
+            f"Strehl ratio {strehl:.2f}",
+        ]
+    assert errors == []
+
+
+def test_on_a_narrow_page_the_pictures_are_one_under_the_other(images_page):
+    page, _errors = images_page
+    page.set_viewport_size({"width": 420, "height": 800})
+    page.wait_for_timeout(300)
+    boxes = [page.locator(".scan-picture").nth(index).bounding_box() for index in range(3)]
+    assert boxes[0]["y"] + boxes[0]["height"] < boxes[1]["y"] < boxes[2]["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_live_page_fills_the_images_in_when_they_are_ready(browser):
+    ready = threading.Event()
+
+    def work_out(design: dict) -> str:
+        assert ready.wait(30.0)
+        return two_photon_images_report.images_html(made_up_images())
+
+    live_report = LiveReport(build_report_from_data, 0.1, LatePanel(work_out, ready.set))
+    live_report.set_design(scan_bench(), "Test design")
+    server = LiveReportServer(live_report)
+    server.start()
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        deadline = time.monotonic() + 60
+        while live_report.latest()[0] == 0:
+            assert time.monotonic() < deadline, "no report built"
+            time.sleep(0.05)
+        page.goto(server.url)
+        card = page.locator("#card-two_photon_images")
+        assert "Working it out…" in card.inner_text()
+        assert page.locator("#card-two_photon svg").count() >= 1  # the rest is there
+        ready.set()
+        card.locator(".scan-picture").first.wait_for(timeout=10_000)
+        assert card.locator(".chart svg").count() >= 1 and "Working" not in card.inner_text()
+        card.locator(".scan-picture").first.click()
+        assert page.locator("#enlarged").is_visible()
+        assert errors == []
+    finally:
+        ready.set()
+        page.close()
+        server.stop()
+        live_report.stop()

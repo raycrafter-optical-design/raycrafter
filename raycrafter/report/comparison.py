@@ -163,24 +163,7 @@ table.summary .best-mark { display: block; width: fit-content; margin: 2px 0 1px
 table.summary .delta { display: block; font-size: 12px; color: var(--muted); }
 table.summary small { color: var(--muted); font-weight: 400; }
 .summary-note { font-size: 12.5px; color: var(--page-muted); margin: 6px 2px 0; }
-#enlarged { position: fixed; inset: 0; background: rgba(33, 37, 41, 0.55); display: flex;
-  align-items: center; justify-content: center; z-index: 40; }
-#enlarged[hidden] { display: none; }
-#enlarged .enlarged-box { position: relative; background: var(--card); border-radius: 14px; color: var(--text);
-  padding: 16px 20px 30px; width: 75vw; max-width: 75vw; max-height: 90vh;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.25); }
-#enlarged .enlarged-title { margin: 0 0 8px; font-size: 18px; font-weight: 620; }
-#enlarged .enlarged-plot svg { display: block; width: 100%; height: auto; max-height: 75vh; }
-#enlarged .enlarged-hint { position: absolute; right: 18px; bottom: 8px; font-size: 13px;
-  color: var(--muted); }
 """
-
-
-# Where a plot is shown large (``assets/compare.js``)
-ENLARGED = """<div id="enlarged" hidden><div class="enlarged-box">
-  <p class="enlarged-title"></p><div class="enlarged-plot"></div>
-  <span class="enlarged-hint">← → other designs · Esc closes</span>
-</div></div>"""
 
 
 @dataclass
@@ -661,12 +644,12 @@ def _collection_page(
         title=title,
         header=header,
         notes=f"<style>{PAGE_STYLE}{comparison_parts.STYLE}</style>",
-        sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
+        sections="".join(report_sections.part_html(*part) for part in parts),
         section_names=[(key, title) for key, title, _reading, _body in parts],
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer=f"{html.escape(comparison_collection.footer(scene))} Keys: j and k between sections, / to jump.",
     )
 
@@ -767,12 +750,12 @@ def _imaging_page(
         title=title,
         header=header,
         notes=f"<style>{PAGE_STYLE}{comparison_parts.STYLE}</style>",
-        sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
+        sections="".join(report_sections.part_html(*part) for part in parts),
         section_names=[(key, name) for key, name, _reading, _body in parts],
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer=(
             "Not in the simulated builds: poor surfaces, strain from a mount, and dirt. "
             * has_builds
@@ -889,7 +872,6 @@ def build_comparison_html(
             f'<div class="compare"><table><thead><tr>{heads}</tr></thead>'
             f"{''.join(rows)}</table></div>",
         )
-        + ENLARGED
     )
     names_in_bar = (
         [("summary", "Summary")]
@@ -938,7 +920,7 @@ def build_comparison_html(
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer="Plots in a row share their scales, so a sharper spot looks smaller. "
         "Keys: j and k between sections, / to jump.",
     )

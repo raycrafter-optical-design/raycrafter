@@ -885,3 +885,7 @@ W: a square just inside a round rim stops no ray that the rim lets through: 0.82
 D: 5 x 5 by default, 9 x 9 as an option, from one end of each scan to the other; the value written in each cell; the Strehl ratio's colours always 0 to 1, cells at 0.8 or more marked.
 W: the curve follows one line of the scan, from 0 up, and Rob read one line's value as another's. Some scan patterns are only lines and corners, so the design's fields make no grid.
 D: light is good in both maps (the RMS's colours are turned round); a cut beam is a missing corner, as the curve's hollow marker has no place on a coloured cell; 0.7996 is written 0.79. Chosen by the worker; Rob has not been asked.
+
+### 270102 Simulated images of a scan: every depth is the focal plane in turn, and each scan point has its own focus (#649)
+D: brightness goes by the correlation of a whole block of sample with itself, not with one focal plane, averaged over the block's quarter turns and mirror images. Rob approved the issue (samples, panel, own foci); this refinement is the worker's.
+W: one plane cuts too few structures: with another seed a corner of the axons' map moved by up to 2 points, now 0.3 (all samples: under 1). The map is then of the sample in general, and a picture's own mean differs from it by up to 3 points.

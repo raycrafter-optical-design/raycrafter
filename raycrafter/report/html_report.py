@@ -78,6 +78,7 @@ from raycrafter.report import (
     report_page,
     report_sections,
     scan_figure,
+    two_photon_images_report,
     viewer_3d,
 )
 from raycrafter.report.aberration_report import (
@@ -124,6 +125,7 @@ from raycrafter.report.viewer_3d import json_for_script
 
 DEFAULT_TITLE = "Lens system report"
 REPORT_TITLE_KEY = "report_title"  # in the request that asks another process for a report
+LATE_PANEL_KEY = "late_panel"  # likewise: true if what takes long is to come later
 
 
 def message_html(message: str) -> str:
@@ -236,16 +238,31 @@ def counted(number: int, thing: str) -> str:
 
 def build_report_from_data(state_data: dict) -> str:
     """The report of a design given as ``state_to_dict`` data, e.g. sent from another process;
-    an entry ``report_title`` (not part of the state) is the page's title.
+    an entry ``report_title`` (not part of the state) is the page's title, and with
+    ``late_panel`` what takes long is left to be filled in (``build_report_html``).
 
     With no lens on the bench, the page only says so.
     """
     state_data = dict(state_data)
     title = state_data.pop(REPORT_TITLE_KEY, "")
+    late = state_data.pop(LATE_PANEL_KEY, False)
     # The catalogue tells the transmission which coating each lens has.
     model = OpticalModel(empty=True)
     model.state = state_from_dict(state_data)
-    return build_report_html(model, title)
+    return build_report_html(model, title, late_panel=late)
+
+
+def build_late_panel_from_data(state_data: dict) -> str:
+    """The part of a design's report that ``LATE_PANEL_KEY`` leaves out, as HTML."""
+    model = OpticalModel(empty=True)
+    model.state = state_from_dict(without_report_keys(state_data))
+    return two_photon_images_report.images_card_body(at_image_plane(model))
+
+
+def without_report_keys(state_data: dict) -> dict:
+    """The design of a request for a report: without what says how the report is to be."""
+    extra = (REPORT_TITLE_KEY, LATE_PANEL_KEY)
+    return {key: value for key, value in state_data.items() if key not in extra}
 
 
 def report_title(file_name: str, design_name: str | None, design_count: int) -> str:
@@ -261,7 +278,7 @@ def model_report_title(model: OpticalModel) -> str:
     return report_title(file_name, model.current_design(), len(model.named_designs))
 
 
-def build_report_html(model: OpticalModel, title: str = "") -> str:
+def build_report_html(model: OpticalModel, title: str = "", late_panel: bool = False) -> str:
     """Trace the current system, draw every plot and return the whole report as HTML.
 
     Parameters
@@ -272,6 +289,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         The page's title. By default that of ``report_title``: the name of the project file the
         model was last saved to or opened from, if any, else "Lens system report", and the
         design on the bench where there are several.
+    late_panel : bool
+        Leave room for the simulated two-photon images, which take some 15 seconds, and do not work
+        them out: for the live report, which fills them in later (``raycrafter.report.late_panel``).
 
     Returns
     -------
@@ -535,7 +555,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
 
     cards += field_sweep_cards(state, footprint, rms_vs_field)
     cards += wavefront_cards(model, psf, sweep)
-    cards += two_photon_cards(model)
+    cards += two_photon_cards(model, late_panel)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     for card in (zernike_card(state), seidel_card(state)):

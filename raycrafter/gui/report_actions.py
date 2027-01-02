@@ -1,9 +1,9 @@
 """The window's side of "Generate report": a report in the web browser that stays up to date.
 
 The first press starts a ``LiveReport`` (``raycrafter.report.live_report``), which builds
-reports in another process, and a server on this computer that shows them
-(``raycrafter.report.live_server``), and opens its page in the browser. From then on the
-window hands it the design after each change, once nothing is being dragged; all the window
+reports in another process (and what takes long in a third, ``late_panel``), and a server on this
+computer that shows them (``raycrafter.report.live_server``), and opens its page in the
+browser. From then on the window hands it the design after each change, once nothing is being dragged; all the window
 spends on that is a copy of the design. Pressing the button again while the page is open
 opens no second tab.
 """
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtWidgets import QMessageBox
 
 from raycrafter.report.html_report import model_report_title
+from raycrafter.report.late_panel import LatePanel
 from raycrafter.report.live_report import LiveReport
 from raycrafter.report.live_server import LiveReportServer
 from raycrafter.report.report_process import ReportProcess
@@ -37,8 +38,9 @@ class ReportActions:
 
     def __init__(self, window: MainWindow) -> None:
         self.window = window
-        # All three are made by the first "Generate report", and are None until then.
+        # All four are made by the first "Generate report", and are None until then.
         self.report_process: ReportProcess | None = None
+        self.panel_process: ReportProcess | None = None  # for what comes after the rest
         self.live_report: LiveReport | None = None
         self.server: LiveReportServer | None = None
 
@@ -78,12 +80,17 @@ class ReportActions:
             self.live_report.stop()
         if self.report_process is not None:
             self.report_process.close()
-        self.server = self.live_report = self.report_process = None
+        if self.panel_process is not None:
+            self.panel_process.close()
+        self.server = self.live_report = self.report_process = self.panel_process = None
 
     def _start(self) -> None:
         """Make the report's builder and server."""
         report_process = ReportProcess()  # starts its process when first used
-        live_report = LiveReport(report_process)
+        panel_process = ReportProcess()  # likewise, and ended after each panel
+        live_report = LiveReport(
+            report_process, late_panel=LatePanel(panel_process.panel, panel_process.close)
+        )
         server = LiveReportServer(live_report)
         try:
             server.start()
@@ -91,3 +98,4 @@ class ReportActions:
             live_report.stop()
             raise
         self.report_process, self.live_report, self.server = report_process, live_report, server
+        self.panel_process = panel_process

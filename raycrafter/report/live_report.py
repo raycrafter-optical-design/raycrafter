@@ -28,7 +28,9 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from raycrafter.core.state import OpticalState, state_to_dict
-from raycrafter.report.html_report import REPORT_TITLE_KEY, message_html
+from raycrafter.report.html_report import LATE_PANEL_KEY, REPORT_TITLE_KEY, message_html
+from raycrafter.report.late_panel import LatePanel
+from raycrafter.report.two_photon_images_report import late_key_of_state
 
 MIN_INTERVAL_S = 10.0  # reports start at least this far apart
 
@@ -45,11 +47,17 @@ class LiveReport:
         ``state_to_dict`` data. It is called on this object's thread, one call at a time.
     min_interval_s : float
         The least time between the starts of two builds.
+    late_panel : LatePanel or None
+        Works out what takes long, which the report then leaves room for; None: ``build`` does it all.
     """
 
     def __init__(
-        self, build: Callable[[dict], str], min_interval_s: float = MIN_INTERVAL_S
+        self,
+        build: Callable[[dict], str],
+        min_interval_s: float = MIN_INTERVAL_S,
+        late_panel: LatePanel | None = None,
     ) -> None:
+        self.late_panel = late_panel
         self._build = build
         self._min_interval_s = min_interval_s
         self._changed = threading.Condition()  # guards everything below
@@ -69,6 +77,9 @@ class LiveReport:
         design = state_to_dict(replace(state, imported_from=None))
         if title:
             design[REPORT_TITLE_KEY] = title
+        if self.late_panel is not None:
+            self.late_panel.set_design(late_key_of_state(state), design)
+            design = {**design, LATE_PANEL_KEY: True}
         with self._changed:
             if design != self._design:
                 self._design = design
@@ -110,6 +121,8 @@ class LiveReport:
         with self._changed:
             self._stopping = True
             self._changed.notify_all()
+        if self.late_panel is not None:
+            self.late_panel.stop()
 
     def _is_wanted(self) -> bool:
         """True if a report should be built (call with the lock held).

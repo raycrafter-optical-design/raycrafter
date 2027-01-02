@@ -7,17 +7,20 @@ is not built on a thread (see ``raycrafter.worker_process``). The design goes to
 
 from __future__ import annotations
 
+import os
 from dataclasses import asdict
 from typing import TextIO
 
 from raycrafter.core.state import state_from_dict
 from raycrafter.report.comparison import build_comparison_from_data
 from raycrafter.report.figures import PlotChoices
-from raycrafter.report.html_report import build_report_from_data
+from raycrafter.report.html_report import build_late_panel_from_data, build_report_from_data
 from raycrafter.report.svg_figures import write_svgs
 from raycrafter.worker_process import WorkerProcess, answer_requests, run_worker, worker_command
 
+PANEL_REQUEST_KEY = "panel_of"  # the key of a request for a report's late panel (``panel``)
 SVG_REQUEST_KEY = "svg_export"  # the key of a request to write SVG files (``svg_figures``)
+PANEL_NICENESS = 10
 WORKER_COMMAND = worker_command("raycrafter.report.report_process")
 
 
@@ -42,6 +45,23 @@ class ReportProcess(WorkerProcess):
             for the next report.
         """
         reply = self.exchange(state_data)
+        if "error" in reply:
+            raise RuntimeError(reply["error"])
+        return reply["report"]
+
+    def panel(self, state_data: dict) -> str:
+        """The part of a design's report that comes later (``html_report.LATE_PANEL_KEY``), as HTML. The
+        process is ended after it: it took hundreds of MB, and is seldom asked again soon.
+
+        Raises
+        ------
+        RuntimeError
+            If it could not be worked out, or ``close`` was called meanwhile.
+        """
+        try:
+            reply = self.exchange({PANEL_REQUEST_KEY: state_data})
+        finally:
+            self.close()
         if "error" in reply:
             raise RuntimeError(reply["error"])
         return reply["report"]
@@ -88,6 +108,10 @@ def _build(request: dict) -> dict:
             choices=PlotChoices(**job["choices"]),
         )
         return {"written": [path.name for path in written]}
+    if PANEL_REQUEST_KEY in request:
+        if hasattr(os, "nice"):  # the window, and the report itself, come first
+            os.nice(PANEL_NICENESS)
+        return {"report": build_late_panel_from_data(request[PANEL_REQUEST_KEY])}
     if "comparison" in request:  # see raycrafter.report.comparison
         return {"report": build_comparison_from_data(request)}
     return {"report": build_report_from_data(request)}

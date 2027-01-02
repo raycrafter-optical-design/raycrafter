@@ -5,7 +5,14 @@
   const RETRY_MS = 3000;
   const shown = Number(document.currentScript.dataset.revision); // what this page shows
   const saveButton = document.getElementById('save-button');
-  if (saveButton) saveButton.addEventListener('click', () => { location.href = 'download'; });
+  if (saveButton) saveButton.addEventListener('click', () => {
+    // A saved copy has every part, so the server waits for one that is not worked out yet
+    if (document.querySelector('.late-panel')) {
+      saveButton.textContent = 'Saves when ready…';
+      document.addEventListener('raycrafter-panel-ready', () => { saveButton.textContent = 'Save'; }, { once: true });
+    }
+    location.href = 'download';
+  });
   let latest = shown;
 
   function reloadIfOutOfDate() {

@@ -6,7 +6,7 @@
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.stopped_rays` `c.axial_focus`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.two_photon_images` `c.two_photon_samples` `c.stopped_rays` `c.axial_focus`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_fresh_aiming` `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -119,6 +119,18 @@ choose, as Zemax's plot, else -1 to 1) and
   ~0.05 to 0.3 s; a scan 0.3 to 3 s); `FocusedLight.should_stop` is asked before each plane. Shown:
   `g.two_photon_panel`, `r.two_photon_figures`, `get_two_photon_spot`, `Bench.two_photon_spot`,
   `Bench.two_photon_scan`. `fill_text`: the light's NA over the stated one, and the light clipped. Tests: `test_two_photon`, `test_two_photon_panel`.
+- `c.two_photon_images` (#649): what a scan does to the image of three invented samples: `compute_two_photon_images(state)` ->
+  `TwoPhotonImages`, brightness (mean signal over the structures in focus) at 5 x 5 scan points and pictures at 3 x 3, each
+  at its own brightest point, whatever `ignore_field_curvature` says. Brightness = sum of the spot (`SpotVolume`, squared
+  intensity in voxels) times the sample's correlation with its own structures (`PreparedSample.look`), so no image is needed;
+  light beyond `volume_half_length_mm`, or half a block off, meets the sample's mean. `strehl` here is the peak over the same
+  light's without aberrations. `images_fingerprint`: what must be the same for a kept result. `falling_line`, `values_between`:
+  the report's graph and maps. 10 to 20 s, 600 to 800 MB with the program itself; report only (`r.two_photon_images_report`).
+  Planes beyond half the deepest block are only summed (`SpotVolume.keep_um`), and a focus over `LONGEST_SPOT_UM` has no images: a bare scan lens's is mm long, which took minutes.
+  `c.two_photon_samples`: `CELLS`, `DENDRITES`, `AXONS` (`SampleKind`) as `Shape`s in um, written into voxels by
+  `make_sample`. A block repeats (no wrap-round error in the FFTs); its sides are multiples of `BLOCK_UNIT_UM`.
+  `picture_at_um` was picked by hand for pictures like the whole block: pick anew if the seed, a count or a shape changes
+  (`test_the_pictures_agree_with_the_map`). Tests: `test_two_photon_images`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
   `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the

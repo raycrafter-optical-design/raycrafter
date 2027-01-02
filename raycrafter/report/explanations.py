@@ -80,6 +80,24 @@ EXPLANATIONS = {
             "spread out too.",
         ],
     ),
+    "two_photon_images": (
+        "What the scan does to the image",
+        [
+            "What a lower Strehl ratio costs depends on what you image. Here three invented samples are "
+            "imaged with the light of this design: <b>cell bodies</b> 30 µm across, <b>dendrites</b> "
+            "1 to 3 µm thick with spines, and <b>axons</b> of 0.5 to 1 µm.",
+            "Each <b>picture</b> is the same piece of sample at nine positions of the scan, on one "
+            "scale of brightness. Click it to see it larger.",
+            "The <b>maps</b> give the mean brightness of the structures in the focal plane, for the same "
+            "laser power, in % of the brightest position. Aberrations spread the light: a cell body "
+            "is large enough to catch most of what is spread, an axon is not.",
+            "The <b>graph</b> has the same numbers against the Strehl ratio, without what is lost "
+            "where light is cut off. A tiny bead would lose more than the axons: it goes as the "
+            "square of the Strehl ratio.",
+            "Twice the laser power gives four times the signal, so a dim corner can be made bright "
+            "again, as far as the tissue bears it. The blur stays.",
+        ],
+    ),
     "psf": (
         "Point spread function (PSF)",
         [

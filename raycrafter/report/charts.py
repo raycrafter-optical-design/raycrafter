@@ -31,7 +31,8 @@ class Series:
     """One curve: x and y of its points (a non-finite value breaks the line there).
 
     ``hollow`` marks points drawn as open markers (light cut off there); ``marker`` is one of
-    ``MARKERS`` or "" for a plain line.
+    ``MARKERS`` or "" for a plain line. A ``silent`` curve is not read out under the pointer: a line
+    drawn through points that are a series of their own.
     """
 
     label: str
@@ -42,6 +43,7 @@ class Series:
     width: float = 2.0
     marker: str = ""
     hollow: Sequence[bool] | None = None
+    silent: bool = False
 
 
 @dataclass
@@ -96,6 +98,7 @@ class Chart:
                     "width": each.width,
                     "marker": each.marker,
                     "hollow": None if each.hollow is None else [bool(item) for item in each.hollow],
+                    "silent": each.silent,
                 }
                 for each in self.series
             ],

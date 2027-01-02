@@ -345,7 +345,7 @@
         : yRange[0] + (plot.bottom - py) / (plot.bottom - plot.top) * (yRange[1] - yRange[0]);
       const found = [];
       for (const series of this.spec.series) {
-        if (this.hidden.has(series.label)) continue;
+        if (series.silent || this.hidden.has(series.label)) continue;
         const along = alongX ? series.x : series.y, across = alongX ? series.y : series.x;
         let best = -1, bestDistance = Infinity;
         along.forEach((v, i) => {
@@ -390,7 +390,8 @@
     }
   }
 
-  document.querySelectorAll('.chart').forEach(container => {
+  // Draws the charts of a part of the page; ``late_panel.js`` calls it for what comes later.
+  globalThis.raycrafterDrawCharts = root => root.querySelectorAll('.chart').forEach(container => {
     const data = container.querySelector('script[type="application/json"]');
     if (!data) return;
     const spec = JSON.parse(data.textContent);
@@ -400,4 +401,5 @@
       plot: card && card.querySelector('h2') ? card.querySelector('h2').textContent : '', spec });
     new Chart(container, spec);
   });
+  globalThis.raycrafterDrawCharts(document);
 })();

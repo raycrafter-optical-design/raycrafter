@@ -4,7 +4,7 @@
 `r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.scene_camera`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_scan_fields` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_scan_fields` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_late_panel` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -243,6 +243,10 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
 - `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
+- `r.two_photon_images_report` (#649): the card "What the scan does to the image" (key `two_photon_images`): `images_html`,
+  pictures (`picture_svg`, PNGs in an SVG), contour maps (`draw_brightness_map`; hover numbers `map_dict`, read by
+  `assets/two_photon_images.js`) and the graph (`brightness_chart`: its lines are `charts.Series.silent`, not read out). `pending_html` while the live report waits for it.
+- Shown large: `#enlarged` (`report_page.ENLARGED`, in every page) and `assets/enlarged.js` (its one function takes the items, which to show, and options), used by `compare.js` and `two_photon_images.js`.
 - `r.scan_map_report` (#645): the map over a scan. Report: `scan_map_html`, the cells' numbers, colours and hover lines as JSON (`scan_map_dict`), drawn by `assets/scan_map.js` (`maps`: one or two, each with `views` and
   `cells[].lines` for the hover; `box`: the tick box that switches them and their `.scan-map-notes`, #647). `draw_scan_map`: the figure (plots, SVG, comparison row, where the RMS colours are shared). Card: `report_cards.scan_map_card`.
   Every kind of `figures.SWEEP_PLOTS` has the scan line as a footnote (`draw_named_plot`).
@@ -309,11 +313,16 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
-  The served page has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
+- `r.late_panel` (#649): `LatePanel`, the card that takes long, for the live report only. `LiveReport.set_design` gives it the
+  design and its key (`late_key_of_state`, 1 ms) and asks the builder (`html_report.LATE_PANEL_KEY`) to leave room; the page's
+  `assets/late_panel.js` asks `live_server` for `panel?key=`, which starts the work, in a second `ReportProcess` (`.panel`: low
+  priority, ended after each). A design of another key kills that process. `live_server` puts a finished panel into the page
+  it serves, and a download waits for it. `build_report_html` (scripts, exports) works it out itself.
+- The served page (`r.live_server`) has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
   to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; `searched_for` names the search that found them; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
+  `assets/compare.js`, `enlarged.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
   design's `fields.largest_angle_field_index`, every design's drawn over the row's whole z range
   (`draw_focal_rays(z_range_mm=)`, `focal_rays.extended_rays`), field curvature in one unit for the row
   (`draw_field_curvature(largest_shift_mm=)`: each plot chose µm or mm alone, so shared numbers mixed units); built

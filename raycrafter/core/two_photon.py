@@ -403,13 +403,21 @@ def _whole_signal(light: FocusedLight) -> float:
     Plane by plane over ``volume_half_length_mm`` each way from the best focus. Further out the
     light is the rays', whose planes' sums fall as one over the square of the distance
     (``far_sum_mm``)."""
-    step_mm = VOLUME_POINT_STEP * light.wavelength_mm / light.cone
     half_along = light.volume_half_length_mm
+    within = _signal_between(light, -half_along, half_along)
+    return within + light.power**2 * light.far_sum_mm * 2.0 / half_along
+
+
+def _signal_between(light: FocusedLight, start_mm: float, end_mm: float) -> float:
+    """The squared intensity summed over the volume between two planes across the light, by their
+    distances from its origin."""
+    step_mm = VOLUME_POINT_STEP * light.wavelength_mm / light.cone
+    middle, half_along = 0.5 * (start_mm + end_mm), 0.5 * (end_mm - start_mm)
     widths_along = 2.0 * half_along / float(light.expected_widths_mm[2])
     nodes, weights = np.polynomial.legendre.leggauss(
         math.ceil(VOLUME_PLANES_PER_WIDTH * widths_along)
     )
-    counts = np.ceil(light.volume_reach_mm(half_along * nodes) / step_mm).astype(int)
+    counts = np.ceil(light.volume_reach_mm(middle + half_along * nodes) / step_mm).astype(int)
     most = int(counts.max())
     across = step_mm * np.arange(-most, most + 1)
     along_u = light.waves_along(0, across, single_precision=True)
@@ -417,10 +425,10 @@ def _whole_signal(light: FocusedLight) -> float:
     total = 0.0
     for node, weight, count in zip(nodes, weights, counts):
         inside = slice(most - count, most + count + 1)
-        at_mm = np.array([0.0, 0.0, half_along * node])
+        at_mm = np.array([0.0, 0.0, middle + half_along * node])
         values = light.intensity_of(along_u[:, inside], along_v[inside], at_mm)
         total += half_along * weight * float(np.sum(values.astype(float) ** 2)) * step_mm**2
-    return total + light.power**2 * light.far_sum_mm * 2.0 / half_along
+    return total
 
 
 # ------------------------------------------------------------------------- results
