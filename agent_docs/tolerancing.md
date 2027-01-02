@@ -15,7 +15,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching; put at an end of that range: `BuildResult.gaps_at_limit`), then the IP refocused on the build's own focus
   (waves from `judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
-  (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
+  (`own_focus.best_common_focus_mm`: minimax of the Marechal estimate over the fields, from each wave's
   exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field, summed over the same points
   where the wavefront is not too steep (`strehl(over_quadrature=True)`, evaluation #275)
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface

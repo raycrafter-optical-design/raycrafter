@@ -5,7 +5,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from raycrafter.core import own_focus
+from raycrafter.core import own_focus, quick_builds
 from raycrafter.core.aberrated_lens import from_waves
 from raycrafter.core.build_model import imaging_model
 from raycrafter.core.placement import make_paraxial_lens
@@ -104,3 +104,29 @@ def test_the_report_says_how_it_judged_and_what_the_other_way_gives():
     page = build_tolerance_report(run_tolerance_analysis(flat))
     assert "tilt of the focal plane are not counted" not in page
     assert "may be curved or tilted" in page
+
+
+def test_the_searches_builds_give_each_point_its_own_focus():
+    """Good points and poor ones, which are traced again with more rays."""
+    for aberrations in ({"W220": 2.0, "W131": 0.2}, {"W220": 2.0, "W222": 1.2}):
+        state = lens_with(aberrations, True)
+        grid = field_grid(state)
+        traced = evaluate_build(state, grid, {}).strehl
+        fast = quick_builds.strehl_of_build(state, grid, {})
+        good = traced > 0.5
+        np.testing.assert_allclose(fast[good], traced[good], atol=0.01)
+        assert np.all(fast[~good] <= traced[~good] + 0.01)  # not at the brightest focus
+        on_a_plane = quick_builds.strehl_of_build(state, replace(grid, own_focus=False), {})
+        assert fast.min() > on_a_plane.min() + 0.05
+
+
+def test_wavelengths_in_one_use_share_a_focus_at_each_point():
+    state = lens_with({"W220": 2.0}, True)
+    wavelengths = [WAVELENGTH_NM, 532.0]
+    grid = field_grid(state, wavelengths)
+    uses = [(WAVELENGTH_NM,), (532.0,), (WAVELENGTH_NM, 532.0)]
+    found = quick_builds._strehl_in_uses(state, grid, {}, uses)
+    assert found.strehl.shape == (3, len(grid.points))
+    assert found.strehl.min() > 0.99  # an ideal lens has no colour: only the curvature was to lose
+    flat = quick_builds._strehl_in_uses(state, replace(grid, own_focus=False), {}, uses)
+    assert flat.strehl.min() < 0.3

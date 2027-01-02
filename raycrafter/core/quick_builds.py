@@ -49,6 +49,7 @@ from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, FOCAL_TERMS_FOR_P
 from raycrafter.core.tolerance_terms import ErrorTerm, error_terms
 from raycrafter.core.tolerances import compensator_gap_indices
 from raycrafter.core.tolerancing import (
+    AXIS_POINT,
     GAP_SEARCH_SPAN_MM,
     MIN_COMPENSATOR_GAP_MM,
     NO_STREHL,
@@ -288,8 +289,8 @@ def strehl_of_build(
     state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors]
 ) -> np.ndarray:
     """The Strehl ratio of every light of ``grid`` in one build, traced with few rays, the image
-    plane where its worst light is best; ``NO_STREHL`` for all if it cannot be built or a field's
-    light does not get through."""
+    plane where its worst light is best (or each point's own, ``FieldGrid.own_focus``); ``NO_STREHL``
+    for all if it cannot be built or a field's light does not get through."""
     nothing = np.zeros((1, 0))
     try:
         build, grid, rays_of = _near_its_focus(state, grid, errors)
@@ -297,7 +298,10 @@ def strehl_of_build(
         strehl = model.strehl_of_lights(nothing)[0]
         travel_mm, waves = (each[0] for each in model.best_focus(nothing))
         poor = np.flatnonzero(waves > SCATTERED_WAVES)
-        if len(poor):
+        if len(poor) and grid.own_focus:  # each point has a plane of its own, not one for all
+            finer = imaging_model(build, grid, [], [], MANY_RAYS)
+            strehl[poor] = finer.strehl_of_lights(nothing)[0][poor]
+        elif len(poor):
             build = replace(build, image_z=build.image_z + float(travel_mm))
             lights = replace(grid, lights=[grid.lights[number] for number in poor])
             strehl[poor] = imaging_model(build, lights, [], [], MANY_RAYS).strehl_as_it_is
@@ -317,7 +321,7 @@ def _near_its_focus(
     if grid.sets_object:
         errors = with_object_set(state, grid, errors)
     build = perturbed(state, errors)
-    rough = imaging_model(build, replace(grid, lights=_few_lights(grid)), [], [])
+    rough = imaging_model(build, replace(grid, lights=_few_lights(grid), own_focus=False), [], [])
     travel_mm = float(rough.best_focus(np.zeros((1, 0)))[0][0])
     if math.isfinite(travel_mm):
         build = replace(build, image_z=build.image_z + travel_mm)
@@ -336,7 +340,8 @@ class _InGroups:
 def _strehl_in_uses(
     state: OpticalState, grid: FieldGrid, errors: dict[int, ElementErrors], uses: Sequence[Use]
 ) -> _InGroups:
-    """``strehl_of_build``, with one focus for the wavelengths of each use only."""
+    """``strehl_of_build``, with one focus for the wavelengths of each use only (at each point by
+    itself with ``FieldGrid.own_focus``; the focus given is then that of the first, on the axis)."""
     points = len(grid.points)
     strehl = np.full((len(uses), points), float(NO_STREHL))
     focus_mm = np.full(len(uses), np.nan)
@@ -347,11 +352,17 @@ def _strehl_in_uses(
         for count in sorted({len(use) for use in uses}):  # those of as many wavelengths at once
             rows = np.array([row for row, use in enumerate(uses) if len(use) == count])
             groups = np.array([lights_of(uses[row], grid.wavelengths_nm, points) for row in rows])
+            if grid.own_focus:  # a group for each use and point, of its wavelengths
+                groups = np.swapaxes(groups.reshape(len(rows), count, points), 1, 2)
+                groups = groups.reshape(len(rows) * points, count)
             found, waves, travel = model.strehl_in_groups(groups)
             poor = np.flatnonzero(waves.max(axis=1) > SCATTERED_WAVES)
             if len(poor) and rays_of != MANY_RAYS:
                 finer = finer or imaging_model(build, grid, [], [], MANY_RAYS)
                 found[poor] = finer.strehl_in_groups(groups[poor])[0]
+            if grid.own_focus:
+                found = np.swapaxes(found.reshape(len(rows), points, count), 1, 2)
+                travel = travel.reshape(len(rows), points)[:, AXIS_POINT]
             strehl[rows] = found.reshape(len(rows), count, points).min(axis=1)
             focus_mm[rows] = travel + build.image_z - state.image_z
     except ValueError:  # it cannot be built, or a field's light does not get through
