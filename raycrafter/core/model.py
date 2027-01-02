@@ -92,6 +92,7 @@ from raycrafter.core import (
     named_designs,
     oap_parts,
     obstructions,
+    own_focus,
     phantom_settings,
     placement,
     plate_tilt,
@@ -664,6 +665,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Choose which combinations of the scanners' angles are fields (see
         ``scanners.set_scan_pattern``)."""
         scanners.set_scan_pattern(self.state, pattern)
+
+    def set_ignore_field_curvature(self, ignore: bool | None) -> None:
+        """Choose whether each point of the field is judged at its own best focus, None for the
+        automatic choice (see ``own_focus.set_ignore_field_curvature``)."""
+        own_focus.set_ignore_field_curvature(self.state, ignore)
 
     # ---------------------------------------------------------------- replacing lenses
 

@@ -761,6 +761,10 @@ class OpticalState:
         The ``element_id`` of the scanning mirror the user chose as the design's fast axis (the
         one sweeps and plots against scan angle turn); None, or the id of a mirror that is gone
         or no longer scans, leaves it to ``scanners.fast_number``'s rules.
+    ignore_field_curvature : bool or None
+        Whether each point of the field is judged at its own best focus, so that field curvature and
+        tilt do not count as blur (#646); None (the default) until the user chooses: they do not
+        where mirrors scan (``own_focus.ignores_field_curvature``).
     instruments : dict of int to Instrument
         The live instruments (#377), by the id of the assembly of the elements each made
         (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
@@ -826,6 +830,7 @@ class OpticalState:
     light_guide: LightGuide | None = None
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS  # the cheapest (Rob, 261220)
     fast_scanner_id: str | None = None
+    ignore_field_curvature: bool | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
     return_passes: list[ReturnPass] = field(default_factory=list)
     source_polarisation: SourcePolarisation = SourcePolarisation()
@@ -999,6 +1004,7 @@ class OpticalState:
             source_polarisation=SourcePolarisation(),  # it moves no ray (#592)
             source_power_mw=None,
             fast_scanner_id=None,  # which scan a sweep turns changes no optics
+            ignore_field_curvature=None,  # nor does how the image is judged
             # Nor does the fill factor of beams that are uniform.
             gaussian_fill_factor=self.gaussian_fill_factor
             if self.beam_profile == BeamProfile.GAUSSIAN

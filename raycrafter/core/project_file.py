@@ -141,6 +141,7 @@ DESIGN_KEYS = [
     "return_passes",
     "source_polarisation",
     "source_power_mw",
+    "ignore_field_curvature",
 ]
 # Design keys added without a new format version (#341): key -> its value in a file that lacks
 # it. Never change a value here, even if the default for new designs changes.
@@ -151,6 +152,7 @@ ADDED_DESIGN_KEYS: dict[str, object] = {
     "return_passes": [],  # light sent back through the same lenses (#588): none
     "source_polarisation": None,  # the light's polarisation (#592): unpolarised
     "source_power_mw": None,  # the power of each beam (#592): not given
+    "ignore_field_curvature": None,  # how the image is judged (#646): not chosen
     "image_conic": 0.0,  # the image surface's conic constant and aspheric terms (#195): none
     "image_aspheric_coefficients": [],
 }
@@ -338,6 +340,11 @@ def _design_to_dict(state: OpticalState) -> dict:
         **source_polarisation_to_file(state.source_polarisation),
         # Likewise written only when given, so that an older RayCrafter opens the others
         **({} if state.source_power_mw is None else {"source_power_mw": state.source_power_mw}),
+        **(
+            {}
+            if state.ignore_field_curvature is None
+            else {"ignore_field_curvature": state.ignore_field_curvature}
+        ),
     }
 
 
@@ -632,6 +639,10 @@ def _design_from_dict(data: dict, prefix: str, notes: list[str] | None = None) -
     state.source_power_mw = source_power_from_file(
         data["source_power_mw"], f"{prefix}source_power_mw"
     )
+    if data["ignore_field_curvature"] is not None:
+        state.ignore_field_curvature = read_boolean(
+            data["ignore_field_curvature"], f"{prefix}ignore_field_curvature"
+        )
     try:
         left_out = read_return_passes(state, data["return_passes"])
     except ValueError as error:
