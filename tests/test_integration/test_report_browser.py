@@ -1,5 +1,6 @@
 """The HTML report in a real browser (skipped where no browser is installed)."""
 
+import io
 import re
 import time
 from pathlib import Path
@@ -8,12 +9,16 @@ import pytest
 
 from raycrafter.core import OpticalModel
 from raycrafter.core.examples import parabolic_scan_engine, parabolic_scan_engine_catalogue
+from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.report import build_report_html
 from raycrafter.report.tolerance_data import read_data
+from raycrafter.report.tolerance_process import _answer
 from raycrafter.report.tolerance_report import build_tolerance_report
+from tests.test_unit.test_bench_tolerances import expander
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
+from tests.test_unit.test_tolerance_coverage import FOLD, folded_bench
 
 
 @pytest.fixture
@@ -623,4 +628,44 @@ def test_the_tolerance_reports_save_button_saves_a_working_copy(browser, tmp_pat
     download.value.save_as(again)
     assert again.read_text(encoding="utf-8") == saved.read_text(encoding="utf-8")
     assert errors == []
+    page.close()
+
+
+def test_a_beam_expanders_tolerance_report_saves_with_its_numbers(browser, tmp_path):
+    """Its numbers are put in at the end of the page's body once the page is built."""
+    state = expander()
+    set_tolerances(state, monte_carlo_builds=12)
+    path = tmp_path / "expander.html"
+    _answer({"state": state_to_dict(state), "title": "Wider", "path": str(path)}, io.StringIO())
+    page = browser.new_page(accept_downloads=True)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    saved = tmp_path / "saved.html"
+    download.value.save_as(saved)
+    numbers = read_data(path.read_text(encoding="utf-8"))
+    assert numbers is not None
+    assert read_data(saved.read_text(encoding="utf-8")) == numbers
+    assert errors == []
+    page.close()
+
+
+def test_a_report_with_a_part_not_checked_can_be_saved_and_an_unfinished_one_not(browser, tmp_path):
+    tools = folded_bench()
+    tools.set_element_tolerances(FOLD, **{k: 0.0 for k in ("decentre_mm", "tilt_deg", "turn_deg")})
+    state = tools.model.state
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    html = build_tolerance_report(result, "Folded", state)
+    path = tmp_path / "folded.html"
+    path.write_text(html, encoding="utf-8")
+    page = browser.new_page()
+    page.goto(path.as_uri())
+    assert page.locator(".live-banner.not-checked").count() == 1
+    assert page.locator("#save-button").count() == 1
+    filling_in = html.replace("live-banner not-checked", "live-banner")
+    path.write_text(filling_in, encoding="utf-8")
+    page.goto(path.as_uri())
+    assert page.locator("#save-button").count() == 0
     page.close()

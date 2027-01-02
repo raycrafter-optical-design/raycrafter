@@ -6,8 +6,9 @@
   const fileName = script.dataset.name;
   const button = document.getElementById('save-button');
   if (!button) return;
-  // A report still filling in reloads itself, and a copy of it would do so for ever.
-  if (document.querySelector('.live-banner:not(.stopped)')) {
+  // A report still filling in reloads itself, and a copy of it would do so for ever. The banner
+  // that names the parts not checked is on finished reports too.
+  if (document.querySelector('.live-banner:not(.stopped):not(.not-checked)')) {
     button.remove();
     return;
   }
@@ -18,7 +19,8 @@
     for (let next = script.nextElementSibling; next; next = next.nextElementSibling) {
       if (next.tagName === 'SCRIPT') rest += next.outerHTML + '\n';
     }
-    const end = top.lastIndexOf('</body>');
+    // In two parts, so that whoever looks for the end of the page's body does not find it here.
+    const end = top.lastIndexOf('</' + 'body>');
     const copy = top.slice(0, end) + rest + top.slice(end);
     const address = URL.createObjectURL(new Blob([copy], { type: 'text/html' }));
     const link = document.createElement('a');
