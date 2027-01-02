@@ -164,8 +164,10 @@ class Aim:
         self.maps: dict[int, AimMap] = {}  # fitted by ``launch`` (``aim_maps``)
         # Only as far as the stop: the surfaces behind it are not needed. An off-axis parabola's
         # stop is a disc across the path at P (#406), which the rays cross before they meet the
-        # face: its own surface is left out.
-        last = stop.surface_index + (0 if self.stop_is_plane else 1)
+        # face: its own surface is left out. So is that of an objective whose light goes to the
+        # sample (#648), as its back aperture is in front of it.
+        is_in_front = self.stop_is_plane or self.back_aperture_behind_mm < 0.0
+        last = stop.surface_index + (0 if is_in_front else 1)
         self.to_stop = CompiledTrace(
             optic.surfaces.surfaces[:last], self.wavelengths_um, keeps_light=False
         )
@@ -743,10 +745,10 @@ class Aim:
         self.to_stop.trace(rays, rows)
         if self.stop_is_plane:
             return self._crossings_behind_stop_surface(rays, 0.0)
-        if self.back_aperture_behind_mm > 0.0:
+        if self.back_aperture_behind_mm != 0.0:
             # An objective's stop is its back aperture (#361), in the plane this far behind its
-            # surface, where the rays leave it. Whether the next element stands in front of that
-            # plane does not matter: the objective blocks rays by the same straight lines.
+            # surface, where the rays leave it, or in front, where they come to it. Whether another
+            # element stands between does not matter: the objective blocks rays by the same lines.
             return self._crossings_behind_stop_surface(rays, self.back_aperture_behind_mm)
         return np.column_stack([np.asarray(rays.x, dtype=float), np.asarray(rays.y, dtype=float)])
 

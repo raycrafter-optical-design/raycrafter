@@ -198,10 +198,6 @@ def _refuse_one_way_parts(assembly: list[AnyElement]) -> None:
         raise ValueError("A fold mirror, or an assembly that holds one, cannot be turned round")
     if any(is_beam_splitter_cube(element) for element in assembly):
         raise ValueError(CUBE_TURN_REASON)
-    if any(getattr(element, "objective", None) for element in assembly):
-        raise ValueError(
-            "A datasheet objective, or an assembly that holds one, cannot be turned round"
-        )
 
 
 def turned_round(new_elements: list[AnyElement]) -> list[AnyElement]:
@@ -242,7 +238,7 @@ def _mirror(elements: list[AnyElement], members: list[int]) -> None:
     for index in members:
         element = elements[index]
         element.z = start_z + end_z - element.back_z
-        if isinstance(element, PlacedLens) and not element.is_paraxial:
+        if isinstance(element, PlacedLens) and element.has_two_sides:
             element.flipped = not element.flipped
         if isinstance(element, PlacedLens) and element.tilt_x_deg != 0.0:
             element.tilt_x_deg = -element.tilt_x_deg  # turned about y, a lean about x reverses
@@ -278,23 +274,22 @@ def flip_lens(state: OpticalState, element_index: int) -> None:
 
     Lenses in an assembly cannot be flipped on their own (see ``flip_assembly``). A
     paraxial lens and an aperture are the same both ways round. None of those changes, nor
-    does any other element on its own (a lone obstruction is not mirrored, #396).
+    does any other element on its own (a lone obstruction is not mirrored, #396). A datasheet
+    objective turns about its principal plane: its light then goes to the sample instead of
+    coming from it, or back again (#648).
 
     Raises
     ------
     ValueError
-        If the lens is a datasheet objective (its object side is its front), or the turned
-        lens would overlap a neighbour, or the element is a curved mirror
+        If the turned lens would overlap a neighbour, or the element is a curved mirror
         (``curved_mirror_turn_reason``). Nothing is changed then.
     """
     element = state.elements[element_index]
     if isinstance(element, PlacedMirror) and element.is_curved:
         raise ValueError(curved_mirror_turn_reason(element))
-    if isinstance(element, PlacedLens) and element.is_objective:
-        raise ValueError(f"{element.name} cannot be turned round: its object side is its front")
     if is_beam_splitter_cube(element):
         raise ValueError(CUBE_TURN_REASON)
-    if isinstance(element, PlacedLens) and element.assembly_id is None and not element.is_paraxial:
+    if isinstance(element, PlacedLens) and element.assembly_id is None and element.has_two_sides:
         problem = overlap_when_turned(state, [element_index])
         if problem is not None:
             raise ValueError(f"The lens cannot be turned round here. {problem}")

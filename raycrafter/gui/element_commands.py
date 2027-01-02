@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from raycrafter.core.black_box import check_black_box_wavelengths
-from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.element_drawing import black_box_side_text, objective_side_text
 from raycrafter.core.focal_links import SCANNER, put_source_on_focus_text, source_link
 from raycrafter.core.focusing import SourceOffFocusError, sample_gap_index
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
@@ -34,6 +34,11 @@ STATUS_MESSAGE_MS = 5000
 # The attributes and methods this mixin uses are MainWindow's: to the type checker its base is
 # ``Any``, so that it takes them on trust.
 _MainWindowPart: Any = object
+
+
+def _facing_text(lens: PlacedLens) -> str | None:
+    """Which way round a black box or a datasheet objective is, in words; None for any other lens."""
+    return black_box_side_text(lens) or objective_side_text(lens)
 
 
 class ElementCommands(_MainWindowPart):
@@ -62,10 +67,10 @@ class ElementCommands(_MainWindowPart):
 
     def show_placement_hint(self, name: str) -> None:
         """Say in the status bar how to place what follows the pointer, and which way round a
-        black box is."""
+        black box or a datasheet objective is."""
         ghost = self.side_view.placement
         first = ghost.elements[0] if ghost is not None and len(ghost.elements) == 1 else None
-        facing = black_box_side_text(first) if isinstance(first, PlacedLens) else None
+        facing = _facing_text(first) if isinstance(first, PlacedLens) else None
         turning = " F turns it round." if self.side_view.ghost_can_turn() else ""
         self.statusBar().showMessage(
             f"Click on the axis to place {name}{f' ({facing})' if facing else ''}.{turning} "
@@ -196,11 +201,6 @@ class ElementCommands(_MainWindowPart):
         element_index = part_index(self.model.state, element_index)
         flipped = self.model.state.elements[element_index]
         in_assembly = flipped.assembly_id is not None
-        if isinstance(flipped, PlacedLens) and flipped.is_objective:
-            self.statusBar().showMessage(
-                f"{flipped.name} has one way round, so it is not turned", STATUS_MESSAGE_MS
-            )
-            return
         try:
             if in_assembly:
                 self.model.flip_assembly(element_index)
@@ -214,8 +214,8 @@ class ElementCommands(_MainWindowPart):
         element = self.model.state.elements[element_index]
         facing = None
         if not in_assembly and isinstance(element, PlacedLens):
-            facing = black_box_side_text(element)
-        if facing is not None:  # a black box: say which way round it now is (#299)
+            facing = _facing_text(element)
+        if facing is not None:  # a black box or an objective: say which way round it now is (#299)
             self.statusBar().showMessage(f"{element.name}: {facing}", STATUS_MESSAGE_MS)
         self.request_update()
 

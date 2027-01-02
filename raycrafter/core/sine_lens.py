@@ -22,8 +22,9 @@ Paraxially it is the thin lens. It is right for light that arrives (nearly) para
 the sine condition for an object at every distance. A ray further from the axis than its angle
 allows (a sine of 1) is stopped.
 
-The datasheet objective (``raycrafter.core.objective``) obeys the same condition, for light that
-comes from the sample; it cannot be turned round. This lens is for light that goes to the sample.
+The datasheet objective (``raycrafter.core.objective``) obeys the same condition for light that comes
+from the sample, and turned round it is this lens with an NA and a back aperture
+(``objective_optiland.ObjectiveToSample``).
 
 **Both ways** (``FourierLens``, #605): an ideal lens for light that meets it from either side and at any
 vergence, as in a relay, or in front of a mirror that sends the light back. Heights are taken in its

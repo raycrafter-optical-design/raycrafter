@@ -180,20 +180,45 @@ def make_paraxial_lens(
 
 
 def make_objective(
-    objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+    objective: AplanaticObjective,
+    z: float = INITIAL_LENS_Z,
+    label: str = "",
+    to_sample: bool = False,
 ) -> PlacedLens:
     """A datasheet objective (#355) with its principal plane at ``z``, not yet on the bench.
 
     It is a paraxial lens of the objective's focal length (zero thickness, no surfaces) as wide
     as its back aperture, which the objective's own mapping bends the rays by
     (``raycrafter.core.objective_optiland``). Its object focus is ``n f`` in front of ``z``.
-    ``objective`` is checked when it is made (``AplanaticObjective``).
+    With ``to_sample`` it is turned round, for light that goes to the sample: its focus is ``n f``
+    behind ``z``. ``objective`` is checked when it is made (``AplanaticObjective``).
     """
     lens = PlacedLens(
-        part_number="", surfaces=[], semi_aperture=1.0, z=z, objective=objective, label=label
+        part_number="",
+        surfaces=[],
+        semi_aperture=1.0,
+        z=z,
+        objective=objective,
+        label=label,
+        flipped=to_sample,
     )
     _set_objective_properties(lens, objective)
     return lens
+
+
+def light_goes_to_sample_at(state: OpticalState, z: float) -> bool:
+    """Whether a new datasheet objective at ``z`` is there to send light to a sample (#648): the
+    light is beams, and a lens or a mirror stands before it. On an empty bench, behind no more than
+    a cover glass or an iris, or for light from the points of an object, the sample is taken to be
+    in front of it."""
+    return not state.has_finite_object and any(
+        element.z < z
+        and (
+            isinstance(element, PlacedMirror)
+            or (isinstance(element, PlacedLens) and element.window is None)
+        )
+        for element in state.elements
+    )
 
 
 def make_ideal_objective(focal_length_mm: float, z: float, diameter_mm: float) -> PlacedLens:

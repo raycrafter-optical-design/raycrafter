@@ -13,7 +13,7 @@ from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_splitter_cube import share_text, way_text
 from raycrafter.core.correction_collar import has_collar, setting_text
-from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.element_drawing import black_box_side_text, objective_side_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_names import field_name
 from raycrafter.core.plot_geometry import focal_length_text, position_text
@@ -95,6 +95,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     if isinstance(element, PlacedLens):
         if element.is_black_box:
             notes.append(black_box_side_text(element) or "")
+        elif element.is_objective:
+            notes.append(objective_side_text(element) or "")
         elif element.flipped:
             notes.append("flipped")
         if element.cube is not None:

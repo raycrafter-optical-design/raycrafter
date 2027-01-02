@@ -254,6 +254,14 @@ def element_stamp(lens: PlacedLens) -> BoxStamp | None:
     return objective_stamp(lens) or black_box_stamp(lens) or cylinder_stamp(lens)
 
 
+def objective_side_text(lens: PlacedLens) -> str | None:
+    """Which way the light goes through a datasheet objective, for a tag or a table; None for any
+    other lens (#648)."""
+    if not lens.is_objective:
+        return None
+    return "light goes to the sample" if lens.flipped else "light comes from the sample"
+
+
 def cylinder_text(lens: PlacedLens) -> str:
     """Which way a cylindrical lens has its power (#365): "cyl y" for power in the y-z section
     the side view shows, "cyl x" for none in it (``cylinders.power_axis``). "" for any other
@@ -284,7 +292,7 @@ def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
         f"f {objective.focal_length_mm:g} mm  NA {objective.numerical_aperture:g}",
         0.5 * (shape.front_z + shape.back_z),
         0.0,
-        shape.back_z - shape.front_z,
+        shape.end_z - shape.start_z,
         2.0 * shape.barrel_radius,
     )
 
@@ -469,8 +477,9 @@ OBJECTIVE_UNSTATED_WORKING_DISTANCE = 0.25
 
 @dataclass(frozen=True)
 class ObjectiveShape:
-    """Where a datasheet objective is drawn (mm): the front face and the barrel's start, the
-    back aperture's plane, and the radius of the front face and of the barrel."""
+    """Where a datasheet objective is drawn (mm): the front face (towards the sample) and the
+    barrel's start, the back aperture's plane, and the radius of the front face and of the barrel.
+    The front is at the larger z where the light goes to the sample (#648)."""
 
     front_z: float
     shoulder_z: float
@@ -478,18 +487,29 @@ class ObjectiveShape:
     front_radius: float
     barrel_radius: float
 
+    @property
+    def start_z(self) -> float:
+        """Where the light comes to the body: the smaller z of its two ends."""
+        return min(self.front_z, self.back_z)
+
+    @property
+    def end_z(self) -> float:
+        """Where the light leaves the body: the larger z of its two ends."""
+        return max(self.front_z, self.back_z)
+
 
 def objective_shape(lens: PlacedLens) -> ObjectiveShape:
     """How a datasheet objective is drawn (``ObjectiveShape``): the front is at the working
-    distance from the object plane (``n f`` in front of the lens), the front face is as wide as
-    the NA cone is there and at least a visible tip."""
+    distance from the object plane (``n f`` in front of the lens, or behind it if turned round), the
+    front face is as wide as the NA cone is there and at least a visible tip."""
     objective = lens.objective
     assert objective is not None
     working_distance = objective.working_distance_mm
     if working_distance is None:
         working_distance = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
-    front_z = lens.z - objective.object_sphere_radius_mm + working_distance
-    back_z = lens.z + objective.pupil_plane_distance_mm
+    to_back = -1.0 if lens.flipped else 1.0  # the way along z from the sample to the back aperture
+    front_z = lens.z - to_back * (objective.object_sphere_radius_mm - working_distance)
+    back_z = lens.z + to_back * objective.pupil_plane_distance_mm
     barrel_radius = OBJECTIVE_BARREL_OVER_PUPIL * objective.back_aperture_diameter_mm / 2.0
     sin_theta = objective.sin_theta_max
     cone_radius = working_distance * sin_theta / math.sqrt(1.0 - sin_theta**2)

@@ -327,9 +327,10 @@ def _add_stop_rays_and_pupils(state: OpticalState, result: Annotations) -> None:
     stop_element = state.elements[index]
     stop_radius = stop_radius_mm(stop_element)
     stop_z = stop_z_mm(stop_element)
-    # An objective's back aperture is behind its surface: with another element nearer than that,
-    # the light only seems to have passed it.
-    stop_virtual = any(stop_element.z < element.z < stop_z for element in state.elements)
+    # An objective's back aperture is behind its surface (in front, turned round): with another
+    # element nearer than that, the light only seems to pass it.
+    low_z, high_z = sorted((stop_element.z, stop_z))
+    stop_virtual = any(low_z < element.z < high_z for element in state.elements)
     result.planes.append(OverlayPlane("stop", "stop", stop_z, stop_radius, stop_virtual, PUPILS))
     if {1, 2} & set(unaimable):
         return  # the lights that find the pupils do not go through the stop, whose images they are

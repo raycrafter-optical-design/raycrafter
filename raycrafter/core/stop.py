@@ -13,7 +13,8 @@ one aperture, one lens or nothing (the default): ``is_stop`` on the element.
   as a Zemax file holds it, #406), which the face's rim trims.
 - A datasheet objective is never chosen as the stop: its stop is its own back aperture. Where an
   analysis needs a filled stop and none is chosen, that back aperture is the one filled
-  (``stop_stand_in``, #361): the plane ``back_aperture_behind_mm`` behind its principal plane.
+  (``stop_stand_in``, #361): the plane ``back_aperture_behind_mm`` behind its principal plane, or
+  in front of it where the light goes to the sample (#648).
 
 With ``OpticalState.fields_fill_stop`` on, every field is launched so that its rays fill the
 stop, or ``stop_fill_fraction`` of its radius (``stop_aiming`` aims them): a beam keeps its
@@ -100,9 +101,11 @@ def stop_surface_number(element: AnyElement) -> int:
 
 def back_aperture_behind_mm(element: AnyElement) -> float:
     """How far (mm) the plane of a datasheet objective's back aperture, which is its stop, is
-    behind its surface (the principal plane); 0 for any other element."""
+    behind its surface (the principal plane): negative for one whose light goes to the sample
+    (#648), as it is then in front. 0 for any other element."""
     if isinstance(element, PlacedLens) and element.objective is not None:
-        return element.objective.pupil_plane_distance_mm
+        distance_mm = element.objective.pupil_plane_distance_mm
+        return -distance_mm if element.is_objective_to_sample else distance_mm
     return 0.0
 
 

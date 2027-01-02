@@ -42,6 +42,7 @@ from raycrafter.core.element_drawing import (
     mirror_size_text,
     mirror_turn_text,
     normal_mirror_text,
+    objective_side_text,
 )
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_names import field_title
@@ -183,6 +184,8 @@ def element_rows(
         if isinstance(element, PlacedLens) and element.is_black_box:
             # which way round a box faces matters more than that it is "flipped" (#299)
             details.append(black_box_side_text(element) or "")
+        elif isinstance(element, PlacedLens) and element.is_objective:
+            details.append(objective_side_text(element) or "")
         elif places is not None and places.is_return(index):
             pass  # that it is met from behind is said
         elif isinstance(element, PlacedLens) and element.flipped:

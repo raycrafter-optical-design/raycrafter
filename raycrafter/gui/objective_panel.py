@@ -158,6 +158,7 @@ class ObjectivePanel(DrawerPage):
         super().__init__("Datasheet objective", "", 0)
         self.list_section.hide()  # nothing to list
         self.objective: AplanaticObjective | None = None  # as last shown or changed
+        self.to_sample = False  # its light goes to the sample (#648), not from it
         # Values refused so far, by their name in ``AplanaticObjective``; tried again together.
         self.pending: dict[str, Any] = {}
         self.table_error = ""  # what is wrong with the fall-off table, which is then not applied
@@ -340,9 +341,10 @@ class ObjectivePanel(DrawerPage):
 
     # ------------------------------------------------------------------ showing an objective
 
-    def show_objective(self, objective: AplanaticObjective) -> None:
+    def show_objective(self, objective: AplanaticObjective, to_sample: bool = False) -> None:
         """Show an objective in every box and the diagram, dropping what was refused, without
-        emitting ``objective_changed``."""
+        emitting ``objective_changed``. ``to_sample``: its light goes to the sample."""
+        self.to_sample = to_sample
         self.objective = objective
         self.pending = {}
         self.table_error = ""
@@ -361,11 +363,19 @@ class ObjectivePanel(DrawerPage):
         self._show_medium(objective.object_index)
         self._show_as_it_is()
 
-    def follow(self, objective: AplanaticObjective) -> None:
+    def follow(self, objective: AplanaticObjective, to_sample: bool = False) -> None:
         """Show the objective if it is no longer the one shown (after an undo, or an agent's
         change); else leave the boxes alone, with what is being typed in them."""
         if objective != self.objective:
-            self.show_objective(objective)
+            self.show_objective(objective, to_sample)
+        self.show_side(to_sample)
+
+    def show_side(self, to_sample: bool) -> None:
+        """Draw the objective in the diagram the way it faces now; the boxes stay as they are."""
+        if to_sample != self.to_sample:
+            self.to_sample = to_sample
+            if self.sketch.objective is not None:
+                self._draw(self.sketch.objective)
 
     def _show_medium(self, index: float) -> None:
         """Name the medium of this index in the drop-down."""
@@ -411,7 +421,7 @@ class ObjectivePanel(DrawerPage):
         self.message.setText(problem)
 
     def _draw(self, objective: AplanaticObjective) -> None:
-        self.sketch.show_objective(objective, medium_name(objective.object_index))
+        self.sketch.show_objective(objective, medium_name(objective.object_index), self.to_sample)
 
     # ------------------------------------------------------------------ the user's changes
 

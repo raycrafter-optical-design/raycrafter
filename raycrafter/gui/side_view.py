@@ -165,6 +165,7 @@ class SideView(SideViewHover, SideViewPlacement, pg.PlotWidget):
     element_menu_requested = pyqtSignal(int, QPoint)
     gap_menu_requested = pyqtSignal(int, QPoint)
     placement_finished = pyqtSignal(bool)
+    ghost_turned = pyqtSignal()  # what is being placed is the other way round than it was
     drag_finished = pyqtSignal()
     message_requested = pyqtSignal(str)
     element_selected = pyqtSignal(object)

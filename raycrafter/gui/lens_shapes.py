@@ -708,7 +708,7 @@ def drawn_extent_z(element: AnyElement) -> tuple[float, float]:
     """
     if isinstance(element, PlacedLens) and element.is_objective:
         shape = objective_shape(element)
-        return shape.front_z, shape.back_z
+        return shape.start_z, shape.end_z
     if isinstance(element, PlacedLens) and (shell := box_shell(element)) is not None:
         return shell.front_z, shell.back_z
     return element.z, element.back_z

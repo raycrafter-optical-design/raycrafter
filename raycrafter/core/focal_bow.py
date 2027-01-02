@@ -12,6 +12,7 @@ form is assumed: ``OBJECTIVE_MM``, ``TUBE_LENS_MM``, ``SCAN_LENS_MM`` and water.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -20,13 +21,16 @@ from raycrafter.core.media import image_index
 from raycrafter.core.pupil_wave import PERFECT_LENS_FOCAL_LENGTH_MM
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import (
+    AnyElement,
     BeamField,
     EvaluatedState,
     OpticalState,
     PlacedLens,
     PlacedMirror,
+    is_focusing,
 )
 from raycrafter.core.transmission import objective_elements
+from raycrafter.core.windows import is_window
 
 OBJECTIVE_MM = 15.0
 TUBE_LENS_MM = 200.0
@@ -34,6 +38,7 @@ SCAN_LENS_MM = 50.0  # behind a relay from one scan mirror to the next
 WATER_INDEX = 1.33
 LARGE_BOW_UM = 10.0
 LONGEST_OBJECTIVE_MM = 60.0  # a 4x objective's is 50
+NEARLY_AFOCAL_TIMES = 10.0  # the objective's focal length: a scan and a tube lens a little off 4f
 IN_AIR_BELOW = 1.05  # a lower index at the image is a gas's
 TOO_CURVED = "the focal plane is more curved than allowed"
 # The search goes by fewer rays than the check
@@ -170,10 +175,13 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
     objective = _objective(at_end)
     if objective:
         index = image_index(at_end, at_end.selected_field.wavelength_nm)
-        is_ideal = any(each.paraxial_focal_length_mm is not None for each in objective)
-        # An ideal objective drawn with its focus in air stands for one used in water
-        in_water = WATER_INDEX / index if is_ideal and index < IN_AIR_BELOW else 1.0
-        return SampleScale(share * 1000.0 * in_water)
+        in_sample = 1.0
+        if (datasheet := objective[-1].objective) is not None:
+            in_sample = datasheet.object_index / index  # whatever its gap is filled with
+        elif objective[-1].is_ideal_thin_lens and index < IN_AIR_BELOW:
+            # An ideal objective drawn with its focus in air stands for one used in water
+            in_sample = WATER_INDEX / index
+        return SampleScale(share * 1000.0 * in_sample)
     return SampleScale(share * at_sample_um(1.0), f"{lens} and a tube lens of {TUBE_LENS_MM:g} mm")
 
 
@@ -181,8 +189,6 @@ def _objective(state: OpticalState) -> list[PlacedLens]:
     """The lenses of the objective at the sample; none without one. It is behind the last mirror that
     scans: one in front of it only brings the light. A scan lens may be marked as the
     back aperture too, and then is none: its focal length is over ``LONGEST_OBJECTIVE_MM``."""
-    from raycrafter.core.optic_builder import build_optic  # it is above this
-
     last_mirror = max(_scan_mirrors(state), default=-1)
     lenses = [
         element
@@ -194,17 +200,45 @@ def _objective(state: OpticalState) -> list[PlacedLens]:
         for element in state.elements[last_mirror + 1 :]
         if isinstance(element, PlacedLens) and element.is_objective
     ]
+    lenses = lenses or _ideal_objective(state, last_mirror)
     if not lenses:
         return []
+    return lenses if _focal_length_mm(state, lenses) <= LONGEST_OBJECTIVE_MM else []
+
+
+def _ideal_objective(state: OpticalState, last_mirror: int) -> list[PlacedLens]:
+    """An ideal thin lens that stands in an objective's place without being marked (#648): the last on
+    the bench, and the lenses between the last mirror that scans and it send it parallel light, as a
+    scan lens and a tube lens do. A scan lens has none in front of it. None: an empty list."""
+    behind = [
+        element
+        for element in state.elements[last_mirror + 1 :]
+        if is_focusing(element) and not is_window(element)
+    ]
+    if last_mirror < 0 or len(behind) < 2:
+        return []
+    *in_front, last = behind
+    if not (isinstance(last, PlacedLens) and last.is_ideal_thin_lens):
+        return []
+    own_mm = _focal_length_mm(state, [last])
+    if own_mm > LONGEST_OBJECTIVE_MM:
+        return []
+    return [last] if _focal_length_mm(state, in_front) > NEARLY_AFOCAL_TIMES * own_mm else []
+
+
+def _focal_length_mm(state: OpticalState, elements: Sequence[AnyElement]) -> float:
+    """The size of the focal length (mm) of some elements of the bench taken alone."""
+    from raycrafter.core.optic_builder import build_optic  # it is above this
+
     alone = replace(
         state,
-        elements=[*lenses],
+        elements=[*elements],
         fields=[BeamField(wavelength_nm=state.selected_field.wavelength_nm)],
         selected_field_index=0,
     )
     with np.errstate(divide="ignore", invalid="ignore"):
         focal_mm = abs(float(np.squeeze(build_optic(alone).paraxial.f2())))
-    return lenses if focal_mm <= LONGEST_OBJECTIVE_MM else []
+    return focal_mm if np.isfinite(focal_mm) else np.inf
 
 
 def _stand_in(state: OpticalState) -> tuple[float | None, bool]:

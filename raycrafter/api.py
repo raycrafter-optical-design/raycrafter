@@ -201,7 +201,8 @@ class ElementInfo:
         paraxial lens; None for an imported lens that is not in the catalogue. Of a curved
         mirror, ``radius_mm / 2`` (of an off-axis parabola, its reflected focal length).
     flipped : bool
-        True if the lens is turned round relative to the catalogue.
+        True if the lens is turned round relative to the catalogue. For a datasheet objective:
+        its light goes to a sample behind it, and does not come from one in front (#648).
     assembly : int or None
         Elements that share a number form an assembly (such as a Plossl pair), which moves
         and flips as one.
@@ -943,7 +944,8 @@ class Bench(
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
         (see ``flip_assembly``). A black box turned round faces the light with its output side
         (a Cousa objective collecting from a sample): rays are traced backwards through the
-        fitted surrogate. Raises ValueError if the turned lens would overlap a neighbour.
+        fitted surrogate. A datasheet objective turned round sends light to a sample behind it, and
+        turned again collects it from one in front. Raises ValueError if the turned lens would overlap a neighbour.
 
         Example
         -------

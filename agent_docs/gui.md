@@ -303,7 +303,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   which `test_objective_sketch` tries too. Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
-  moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
+  moving the principal plane). Flip (F) turns it, and a
+  ghost faces the way it will stand where it is held (`SideViewPlacement._face_objective`, `ghost_turned` to the drawer, whose
+  diagram is mirrored by `show_side`, #648): `ObjectiveShape.start_z`/`end_z` are its ends along the light. It is not an ideal thin lens (`is_ideal_thin_lens`): no
   Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not

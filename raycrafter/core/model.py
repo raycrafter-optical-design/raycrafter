@@ -275,10 +275,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @staticmethod
     def make_objective(
-        objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+        objective: AplanaticObjective,
+        z: float = INITIAL_LENS_Z,
+        label: str = "",
+        to_sample: bool = False,
     ) -> PlacedLens:
         """A datasheet objective with its principal plane at ``z`` (``placement.make_objective``)."""
-        return placement.make_objective(objective, z, label)
+        return placement.make_objective(objective, z, label, to_sample)
 
     @keeps_instruments
     def set_objective(self, element_index: int, objective: AplanaticObjective) -> None:

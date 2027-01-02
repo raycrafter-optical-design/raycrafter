@@ -550,3 +550,13 @@ W: "Field 1" said nothing of where it is, and element names ("Scanning mirror" t
 D: over 30 degrees from both axes counts as neither; chosen by the worker.
 D: on x and y, + is the beam moving to +x / +y as it leaves the mirror (`axis_signs`), everywhere an angle is shown beside those names; the sweeps trace the angle as set. Rob was told, and has not answered.
 W: a galvo pair's second mirror goes to -y at a positive angle, so the 2D map was upside down.
+
+### 270102 The datasheet objective is turned round by `flipped`, and is the sine lens with limits (#648)
+D: `PlacedLens.flipped`, as of any lens, written only where true. Every place that turns, copies, undoes or compares lenses reads it already; `AplanaticObjective` stays the datasheet, the same both ways. Saved benches load as they were; an older RayCrafter refuses only a turned one.
+D: a new one faces the sample if the light is beams and a lens or a mirror is in front of it (not a cover glass or an iris alone: those stand at the sample of a dipping objective). Its field limit holds for the ray travelled backwards.
+X: a field of `AplanaticObjective`: a second flag for one thing, which a flip of an assembly would miss.
+
+### 270102 A beam off the middle of the back aperture: the sample sees less of some errors, truly (#648)
+D: nothing is changed. Galvo pair and Plossls, fast mirror 10 deg, beam 4.2 mm off the middle of a 12 mm objective: RMS 0.106 waves in front, 0.101 in water, 0.095 in air (Strehl 0.65, 0.68, 0.71).
+W: the cone is then tilted, and moving the sample along z takes out C (1 + t^2) along the tilt for C across it (t its tangent). So focus also cancels or adds astigmatism. Only the focus term does it: the front's own wave, with sqrt(n^2 - p^2) in place of r^2 as focus, gives 0.68 and 0.71; for a beam on the middle all agree to 0.001.
+N: `test_refocusing_light_off_the_middle_of_the_back_aperture_costs_astigmatism` has the closed form.

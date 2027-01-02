@@ -76,6 +76,17 @@ cuts exactly the NA cone of every field point, so the pure model accepts the who
 every object point. Move the aperture and the beam of a field point, tilted, slides across it,
 and vignettes.
 
+Light that goes to the sample
+-----------------------------
+On the bench the objective can be turned round (``PlacedLens.flipped``). Light from in front of it
+is then sent to the sample by the same sine condition (``raycrafter.core.sine_lens``), and
+``accepts_to_sample`` applies the same limits. They hold for a ray whichever way it goes, so the
+back aperture is then in *front* of the principal plane, and the field limit is asked about the
+same ray travelled backwards, from the sample. The index of the sample's medium is then the gap's
+own, not ``object_index``. Light traced out of the objective and back through the turned one comes
+back to the point it left, but for the difference between f sin and f tan of the beam's angle (a tilted
+beam leaves for its point Y at tan(alpha) = Y / f and lands at f sin(alpha)): 0.1 % of Y at 2.5 degrees.
+
 The working distance is the distance from the object plane to the front of the objective. The
 model has no lenses, so it does not change any path. It is checked against the geometry (the
 front must lie before the principal sphere) and is where the side view draws the front.
@@ -364,6 +375,53 @@ class AplanaticObjective:
                 field_xy, safe_direction, self.sin_theta_max
             )
         return exit_positions, exit_directions, at_pupil, inside_na, inside_pupil, inside_field
+
+    def accepts_to_sample(
+        self,
+        positions_mm: np.ndarray,
+        directions: np.ndarray,
+        focus_xy_mm: np.ndarray,
+        cosines_behind: np.ndarray,
+        sample_index: np.ndarray,
+    ) -> np.ndarray:
+        """Which rays on their way to the sample pass the NA, the back aperture and the field limit.
+
+        Parameters
+        ----------
+        positions_mm, directions : numpy.ndarray
+            (N, 2) where the rays arrive at the principal plane, and (N, 3) their unit directions.
+        focus_xy_mm : numpy.ndarray
+            (N, 2) where they cross the focal plane, in the sample.
+        cosines_behind : numpy.ndarray
+            (N, 2) their optical direction cosines there, n (L, M).
+        sample_index : numpy.ndarray
+            (N,) the index n of the medium they are in there.
+
+        Returns
+        -------
+        numpy.ndarray
+            (N,) boolean; False for a ray that is not a number.
+        """
+        # Back along each ray to the plane of the back aperture, in front of the principal plane
+        slopes = directions[:, :2] / directions[:, 2:3]
+        at_pupil = positions_mm - self.pupil_plane_distance_mm * slopes
+        inside_na = np.hypot(cosines_behind[:, 0], cosines_behind[:, 1]) <= (
+            self.numerical_aperture * (1 + _LIMIT_TOLERANCE)
+        )
+        inside_pupil = np.hypot(at_pupil[:, 0], at_pupil[:, 1]) <= (
+            self.back_aperture_diameter_mm / 2.0 * (1 + _LIMIT_TOLERANCE)
+        )
+        accepted = inside_na & inside_pupil
+        field_limit = self.applied_field_limit
+        if field_limit is None or not accepted.any():
+            return accepted
+        sines = cosines_behind[accepted] / sample_index[accepted, None]
+        # The same ray from the sample to the objective, which is then at z > 0
+        backwards = np.column_stack([-sines, np.sqrt(1.0 - np.sum(sines**2, axis=1))])
+        accepted[accepted] = field_limit.accepts(
+            focus_xy_mm[accepted], backwards, self.sin_theta_max
+        )
+        return accepted
 
     def plane_path_correction_mm(
         self, hit_points_mm: np.ndarray, directions: np.ndarray

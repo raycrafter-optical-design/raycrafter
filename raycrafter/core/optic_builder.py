@@ -73,7 +73,7 @@ from raycrafter.core.mirror_optiland import (
     give_tilted_mirror,
 )
 from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
-from raycrafter.core.objective_optiland import give_objective
+from raycrafter.core.objective_optiland import give_objective, give_objective_to_sample
 from raycrafter.core.optic_apertures import (
     RIM_TOLERANCE_MM,
     ObstructionAperture,
@@ -543,6 +543,21 @@ def _add_surfaces(optic: Optic, state: OpticalState, wavelength_um: float) -> No
                 give_scanning_mirror(
                     mirror_surface, element.element_id, element.scan.pivot_depth_mm
                 )
+            surface_index += 1
+            continue
+
+        if element.objective is not None and element.flipped:
+            # A datasheet objective that sends light to the sample (#648): the flat surface of an
+            # ideal lens, with the objective's own limits in place of a clear aperture.
+            optic.surfaces.add(
+                index=surface_index,
+                surface_type="paraxial",
+                f=element.objective.focal_length_mm,
+                thickness=gap_after,
+                is_stop=is_stop,
+                **medium,
+            )
+            give_objective_to_sample(optic.surfaces.surfaces[surface_index], element.objective)
             surface_index += 1
             continue
 

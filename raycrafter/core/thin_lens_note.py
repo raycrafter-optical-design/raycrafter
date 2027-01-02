@@ -20,8 +20,8 @@ SMALL_RMS_WAVES = 0.03  # a Strehl ratio of 0.96: no matter how much of it is hi
 THIN_LENS_SHORT = "Strehl reads high"
 THIN_LENS_NOTE = (
     "The Strehl ratio reads too high here, and the RMS wavefront too low: a paraxial lens this strong "
-    "hides part of the aberrations, which an objective would not. Judge the light in front of it, with "
-    "the evaluation plane"
+    "hides part of the aberrations, which an objective would not. Put a datasheet objective in its "
+    "place, or judge the light in front of it, with the evaluation plane"
 )
 
 

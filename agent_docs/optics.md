@@ -72,19 +72,23 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `TracedRays`), `opd_mm`, `trace_rays`, `acceptance_share`. Abbe sine condition: exit position
   P = Y + n f (L, M); output collimated, tan(alpha) = |Y| / (n' f). Frame: object focal plane
   z = 0, principal plane z = n f, so a validation script calls `AplanaticObjective.trace` on
-  its own rays and `opd_mm` for the wavefront. Object side only at infinite conjugate; not
-  flippable, not a stop (its stop is its back aperture). `c.objective_field_limit`:
+  its own rays and `opd_mm` for the wavefront. Not a stop (its stop is its back aperture).
+  Turned round (`PlacedLens.flipped`, `is_objective_to_sample`, #648): parallel light to a sample n f behind it, n
+  the gap's; `accepts_to_sample` has the limits, the back aperture then in front (`stop.back_aperture_behind_mm` < 0),
+  the field limit asked of the ray travelled backwards. Collimated light in only (converging: paraxially right). `c.objective_field_limit`:
   `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`,
   `AutomaticFieldLimit` (the default of a new objective from the GUI, tools and API; the core
   dataclass's own default is None). Read `AplanaticObjective.applied_field_limit`, not
   `field_limit`, wherever the limit's numbers are needed.
   `c.objective_optiland`: `AplanaticInteractionModel` (OL `BaseInteractionModel` on a sphere of
   radius -n f; adds the Debye plane-path correction n (rho - P.u) to OL's path so the OPD is
-  the plane's: 0 on axis, tilt and piston only per field), `give_objective`. `c.optic_builder`
+  the plane's: 0 on axis, tilt and piston only per field), `give_objective`; turned round `ObjectiveToSample`
+  (`SineThinLens` with the limits, a flat paraxial surface at the principal plane), `give_objective_to_sample`. `c.optic_builder`
   puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens, with
   the datasheet's n in front of it (`paraxial_matrix`, `c.interaction_paraxial`, #363);
   `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
-  (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
+  (`objective` payload, `is_objective`); `c.placement.make_objective` (`to_sample`), `set_objective`,
+  `light_goes_to_sample_at` (how a new one faces: beams, and a lens or mirror in front). Tests: `test_objective_to_sample`.
 - `c.mirror_optiland` (#373): a curved mirror traced unfolded. `UnfoldedMirrorModel` (OL
   `BaseInteractionModel` on a conic of OL radius -`radius_mm`, in air): reflects at the real face,
   then mirrors the ray through the vertex plane (z, N -> -z, -N); `give_curved_mirror` also makes the

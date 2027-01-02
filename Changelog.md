@@ -22,7 +22,8 @@ Each release also has a release message on
 - **A curved focal plane is pointed out** ([#646](https://github.com/raycrafter-optical-design/raycrafter/issues/646)), counted or not, where it would bow by more than 10 µm in the sample: in the plots, comparisons, web reports and tolerance reports. It goes by your objective and tube lens where they are on the bench, else by ones of 15 mm and 200 mm.
 - **Searches ask what the focal plane must be** ([#646](https://github.com/raycrafter-optical-design/raycrafter/issues/646)): for a scan lens or a relay, *may be curved or tilted* or *must be flat*, and under *More choices* the *Largest bow* you accept. For a tube lens, whether it is for a camera or for scanning. Each design says how much its focal plane bows. For scripts and agents: `flat_field` and `largest_bow_um`.
 - **The web report's maps over a scan say what is wrong** ([#647](https://github.com/raycrafter-optical-design/raycrafter/issues/647)): rest on a cell to read what its error is mostly made of, such as *0.54 waves astigmatism*. A box switches both maps between counting field curvature and tilt and not.
-- **A warning where a paraxial lens flatters the light**: behind a strong one (a 12 mm lens standing in for an objective, say) part of the aberrations does not show. The Quality plots now say *Strehl reads high* there, and the notes of the reports say why.
+- **The datasheet objective works in a scanning microscope** ([#648](https://github.com/raycrafter-optical-design/raycrafter/issues/648)): turn it round (*Flip*, F) and it sends the light to a sample behind it. Placed behind other optics it faces that way by itself. It focuses in the medium of the gap behind it, adds no aberration of its own, and stops what its NA and its back aperture would stop, such as a beam that wanders off the middle as it scans. The Strehl ratio, the two-photon spot and the bow of the focal plane are then those at the sample.
+- **A warning where a paraxial lens flatters the light**: behind a strong one (a 12 mm lens standing in for an objective, say) part of the aberrations does not show. The Quality plots now say *Strehl reads high* there, and the notes of the reports say why. A datasheet objective in its place reads right.
 
 **Results that change**
 
@@ -32,6 +33,7 @@ Each release also has a release message on
 
 **Fixes**
 
+- The bow of the focal plane at the sample read 0.0 µm, with an objective that was assumed, where a paraxial lens stood in the objective's place ([#648](https://github.com/raycrafter-optical-design/raycrafter/issues/648)).
 - Switching between the named designs of a saved file no longer says "(edited)": nothing had been changed.
 - A saved search could be marked as made with another version when nothing had changed: files that are compiled while RayCrafter runs counted as its code ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)).
 - A bought beam expander added as your own design to a beam expander search is called by its name, not by its two groups, and has its *Focus* on the bench that is judged ([#639](https://github.com/raycrafter-optical-design/raycrafter/issues/639)).

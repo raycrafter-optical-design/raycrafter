@@ -45,7 +45,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `insert_from_file(file_path, front_z_mm)` (#479, `ct.user_part_tools`): a ZMX or Optiland file's lenses
   into the design (`c.zmx_insert`, files.md). Bench side: `raycrafter.assembly_methods`, returns
   (elements, notes).
-- `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label)`, `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
+- `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label, to_sample)` (`to_sample` null: as the window would), `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
 - `ct.singlet_tools` (#368): `DesignTools` mixin: `make_singlet_part` (designs a glass singlet,
   `c.singlet_design`, saves it as a user part; `wavelength_nm` defaults to the selected field's;
   the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`

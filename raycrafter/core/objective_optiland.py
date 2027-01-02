@@ -23,8 +23,13 @@ coma of ``test_objective``'s control).
 Paraxially the surface is an ideal lens of focal length f: n' u' = n u - y / f, with the object
 focus at the front focal point and n the datasheet's object index, as for the real rays, whatever
 the index of the medium in front is (``paraxial_matrix``, #363). Optiland's own paraxial trace
-would use the medium's index; ``interaction_paraxial`` makes it use the matrix. The model cannot be
-turned round.
+would use the medium's index; ``interaction_paraxial`` makes it use the matrix.
+
+**Turned round** (``ObjectiveToSample``, #648), for light on its way to the sample, the objective is the
+ideal lens that obeys the sine condition (``sine_lens.SineThinLens``, on a flat surface at the principal
+plane), which adds no wavefront error of its own, with the objective's limits
+(``AplanaticObjective.accepts_to_sample``). The medium behind it is then the gap's: its focus is n f
+behind the principal plane, with the gap's own n.
 
 It has no Qt code.
 """
@@ -38,6 +43,7 @@ import optiland.backend as be
 from optiland.interactions.base import BaseInteractionModel
 
 from raycrafter.core.objective import AplanaticObjective
+from raycrafter.core.sine_lens import SineThinLens
 
 
 class AplanaticInteractionModel(BaseInteractionModel):
@@ -74,8 +80,8 @@ class AplanaticInteractionModel(BaseInteractionModel):
         return data
 
     def flip(self) -> None:
-        """Not supported: the model has a direction (object side to image side)."""
-        raise NotImplementedError("An objective cannot be turned round")
+        """Not supported: a turned objective has a model of its own (``ObjectiveToSample``)."""
+        raise NotImplementedError("Turn the objective round on the bench (PlacedLens.flipped)")
 
     def interact_real_rays(self, rays: Any) -> Any:
         """Re-launch each ray from the principal plane, as the collimated beam of its field
@@ -145,6 +151,41 @@ class AplanaticInteractionModel(BaseInteractionModel):
         init_data = super()._deserialize_init_data(data)
         init_data["objective"] = AplanaticObjective.from_dict(data["objective"])
         return init_data
+
+
+class ObjectiveToSample(SineThinLens):
+    """The objective turned round: light goes to the sample (see the module docstring)."""
+
+    def __init__(self, parent_surface: Any, objective: AplanaticObjective) -> None:
+        super().__init__(parent_surface, objective.focal_length_mm, is_reflective=False)
+        self.objective = objective
+
+    def interact_real_rays(self, rays: Any) -> Any:
+        """Send each ray to its point in the sample; stop those the objective's limits stop."""
+        index_before = np.asarray(self.material_pre.n(rays.w), dtype=float)
+        index_behind = np.asarray(self.material_post.n(rays.w), dtype=float)
+        positions = np.column_stack([np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)])
+        arriving = np.column_stack([np.array(getattr(rays, name), dtype=float) for name in "LMN"])
+        rays = super().interact_real_rays(rays)
+        leaving = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LM"])
+        count = len(positions)
+        accepted = self.objective.accepts_to_sample(
+            positions,
+            arriving,
+            self.objective.focal_length_mm
+            * np.broadcast_to(index_before, count)[:, None]
+            * arriving[:, :2],
+            np.broadcast_to(index_behind, count)[:, None] * leaving,
+            np.broadcast_to(index_behind, count),
+        )
+        rays.i = np.where(accepted, rays.i, 0.0)
+        return rays
+
+
+def give_objective_to_sample(surface: Any, objective: AplanaticObjective) -> None:
+    """Make an Optiland paraxial surface of the objective's focal length, at its principal plane, the
+    objective turned round, for light that goes to the sample."""
+    surface.interaction_model = ObjectiveToSample(surface, objective)
 
 
 def give_objective(surface: Any, objective: AplanaticObjective) -> None:

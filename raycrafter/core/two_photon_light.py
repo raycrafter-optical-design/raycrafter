@@ -380,8 +380,8 @@ def focused_light(
 
 def stated_numerical_aperture(state: OpticalState) -> float:
     """The NA stated for the objective that focuses the light: by the maker of a black box, or a
-    catalogue design's patent. NaN where none is, or the light leaves it by the other side, as it
-    always does a datasheet objective, which cannot be turned round."""
+    catalogue design's patent, or the NA given to a datasheet objective. NaN where none is, or the
+    light leaves it by the other side."""
     last = last_lens(state)
     if last is None:
         return math.nan

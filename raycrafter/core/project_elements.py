@@ -108,6 +108,9 @@ ABERRATION_KEYS = ["full_field_deg", "w040_um", "w131_um", "w222_um", "w220_um",
 # and the keys of that type. A new type of element, so no added-keys entry: an older RayCrafter
 # refuses it by its type.
 OBJECTIVE_KEYS = ["type", "front_z_mm", "objective"]
+# Written, as true, only for one turned round, whose light goes to the sample (#648): a RayCrafter
+# before it opens every other design, and refuses this one, whose light it would trace wrongly.
+OBJECTIVE_FLIPPED_KEY = "flipped"
 OBJECTIVE_VALUE_KEYS = [
     "focal_length_mm",
     "numerical_aperture",
@@ -345,6 +348,7 @@ def element_to_dict(element: AnyElement, on_bench: bool = True) -> dict:
             "type": "objective",
             "front_z_mm": element.z,
             "objective": element.objective.to_dict(),
+            **({OBJECTIVE_FLIPPED_KEY: True} if element.flipped else {}),
         }
     elif element.black_box is not None:
         # A black box is the packaged surrogate of that part number (``lenscatalog.whitebox``)
@@ -512,6 +516,8 @@ def element_from_dict(data: object, where: str, on_bench: bool = True) -> AnyEle
         expected_keys = [*expected_keys, SINE_CONDITION_KEY]
         if BOTH_WAYS_KEY in data:
             expected_keys.append(BOTH_WAYS_KEY)
+    elif element_type == "objective" and OBJECTIVE_FLIPPED_KEY in data:
+        expected_keys = [*expected_keys, OBJECTIVE_FLIPPED_KEY]
     elif element_type == "window":
         data = {**ADDED_WINDOW_KEYS, **data}
     elif element_type == "beam_splitter_cube":
@@ -759,7 +765,11 @@ def _objective_from_dict(data: dict, where: str) -> PlacedLens:
         }
     try:
         objective = AplanaticObjective.from_dict({**numbers, "field_limit": limit})
-        return make_objective(objective, read_number(data["front_z_mm"], f"{where} front_z_mm"))
+        return make_objective(
+            objective,
+            read_number(data["front_z_mm"], f"{where} front_z_mm"),
+            to_sample=read_boolean(data.get(OBJECTIVE_FLIPPED_KEY, False), f"{where} flipped"),
+        )
     except (ValueError, TypeError) as error:
         raise ProjectFileError(f"{where}: {error}.") from error
 

@@ -333,14 +333,13 @@ def lens_object(lens: PlacedLens) -> SceneObject:
     elif lens.is_objective:
         # A snout and a barrel, turned about the axis (as the side view draws it)
         shape = objective_shape(lens)
-        meshes = [
-            _revolve(
-                np.array([0.0, shape.front_radius, shape.barrel_radius, shape.barrel_radius, 0.0]),
-                np.array(
-                    [shape.front_z, shape.front_z, shape.shoulder_z, shape.back_z, shape.back_z]
-                ),
-            )
-        ]
+        radii = np.array([0.0, shape.front_radius, shape.barrel_radius, shape.barrel_radius, 0.0])
+        ends_z = np.array(
+            [shape.front_z, shape.front_z, shape.shoulder_z, shape.back_z, shape.back_z]
+        )
+        # From the smaller z on, so that the normals point out whichever way round it is
+        order = slice(None, None, -1 if lens.flipped else 1)
+        meshes = [_revolve(radii[order], ends_z[order])]
         lines = [
             circle(shape.front_radius, shape.front_z),
             circle(shape.barrel_radius, shape.shoulder_z),

@@ -786,7 +786,8 @@ class DesignTools(
         return self.get_design()
 
     def flip_lens(self, element: int | str) -> dict:
-        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly.
+        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly. A datasheet
+        objective turned round sends light to a sample behind it (``add_objective``).
 
         Refused if the turned lens would overlap a neighbour.
         """

@@ -14,7 +14,7 @@ from raycrafter.core.analysis import DetectorLight, StopSetValues
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.distortion import DistortionResult
-from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.element_drawing import black_box_side_text, objective_side_text
 from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.focal_rays import compute_focal_rays
@@ -325,6 +325,8 @@ def element_html(element: AnyElement) -> str:
     if isinstance(element, PlacedLens) and element.is_black_box:
         # a box turned round says which side faces the light (#299)
         notes += f" ({black_box_side_text(element)})" if flipped else ""
+    elif isinstance(element, PlacedLens) and element.is_objective:
+        notes += f" ({objective_side_text(element)})" if flipped else ""
     else:
         notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""

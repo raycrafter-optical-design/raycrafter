@@ -405,7 +405,7 @@ def _lens_boxes(state: OpticalState) -> list[tuple[float, float, float]]:
             half_height = element.outside_semi_diameter_mm
             if element.is_objective:  # drawn from its front to its back aperture
                 shape = objective_shape(element)
-                front_z, back_z, half_height = shape.front_z, shape.back_z, shape.barrel_radius
+                front_z, back_z, half_height = shape.start_z, shape.end_z, shape.barrel_radius
         elif isinstance(element, PlacedAperture):
             half_height = aperture_radius_mm(element, 0.0) + 2.0
         else:

@@ -598,7 +598,7 @@ choose, as Zemax's plot, else -1 to 1) and
   `strehl` at own foci, `strehl_on_flat_plane`, `bow_mm`. `set_light` puts the choice on the state, so builds and bench judge alike.
   `c.focal_bow`: a bow in um at the sample (15 mm objective, 200 mm tube lens, water), large over `LARGE_BOW_UM`. `focal_sheet` -> `FocalSheet`:
   the same for results on the bench (`.sheet`), by `sample_scale`: what is on the bench (objective, tube lens behind the evaluation plane by
-  n / NA^2, a next scan mirror), the rest assumed. Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
+  n / NA^2, a next scan mirror), the rest assumed. An unmarked ideal lens in an objective's place counts as one (`_ideal_objective`, #648). Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
   empty for a small one that counts. The sweep looks at `OTHER_SIDE` of the axis too (tilt). `ToleranceAdvice.bow_at_sample_90_um`. Not so
   judged: `c.lens_swap`, `c.gap_trials` (one flat plane). Request `largest_bow_um` (scan lens, relay): `scan_lens_task.light_for_bow` traces with one plane, so that
   `over_bow_waves` sees each angle's focus before `even_focus`; the check drops what is over (`is_over`). Relay: in 1/mm of wavefront
@@ -975,7 +975,7 @@ add `airy_radius_name`.
   Takes the design itself or cut off: `evaluated_state` first, `evaluation_plane` says so (figures: `figures.add_evaluation_caption`). `same_map_field_index`: the first fld with the same map, so that the window
   does not work it out again for another position. `judge_waves` traces steep flds again `FINE_FIELDS_AT_ONCE` at a time and drops their waves once judged (`_judge_some`): memory does not grow with the grid.
   `compute_scan_map_both_ways` (#647): as the bench is judged and with curvature and tilt counted the other way (None if no focus), with `sources`; for the web report's tick box only (page JSON: `maps`, `box`).
-- `c.thin_lens_note`: `thin_lens_note(state, waves)`, the note (first of the PSF's, curve's and map's notes; `thin_lens_note` on the last two) where the last lens is a strong ideal thin one that hides aberrations (tangent law: each step of the error x cos^3; mean under 0.97, RMS over 0.03 waves). Beams only; not for `sine_condition` lenses.
+- `c.thin_lens_note`: `thin_lens_note(state, waves)`, the note (first of the PSF's, curve's and map's notes; `thin_lens_note` on the last two) where the last lens is a strong ideal thin one that hides aberrations (tangent law: each step of the error x cos^3; mean under 0.97, RMS over 0.03 waves). Beams only; not for `sine_condition` lenses or datasheet objectives, which it recommends.
 - `c.error_sources` (#647): `error_sources(wave)` -> {"astigmatism": RMS waves, ...} of a wave with points (`wavefront_results.with_points`), moved to where it is judged (`carried`): Zernike kinds made independent over the
   light there is (QR over `nodes`), so their squares add up to `rms_waves`^2, cut or Gaussian too; = `zernike`'s terms for a whole uniform pupil only. `source_lines`: the largest three, for the hover.
   Also what every picture of it says: `cell_text`, `is_marked`, `cell_colour` (`palette.QUALITY_SCALE`, light = good; Strehl always 0 to 1), `ink_on` (4.5:1), `cell_value_lines`, `title_text`. Front ends: `Bench.scan_map`, `get_scan_map`,
