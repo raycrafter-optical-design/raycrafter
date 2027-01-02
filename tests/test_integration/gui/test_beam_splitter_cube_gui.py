@@ -166,29 +166,48 @@ def test_the_cubes_page_fits_the_smallest_window(application):
     assert cube_page(window).isVisible()
 
 
-def test_a_custom_glass_chosen_in_a_small_window_stays_in_the_bar(application):
+def width_a_custom_glass_needs_px(application) -> int:
+    """The narrowest bar that keeps the page of a cube of custom glass, whatever the font."""
     window = new_window(application)
-    window.resize(NARROW_SCREEN_PX + LINUX_TEXT_ROOM_PX, 800)
     window.tools.choose_tool(Tool.ADD_BEAM_SPLITTER_CUBE)
-    application.processEvents()
-    assert cube_page(window).isVisible()
-    # Its boxes appear one by one, and the page must never be too wide on the way (#640)
     choose(window.context_bar.cube_settings.material_choice.material_box, "custom")
     application.processEvents()
     assert cube_page(window).isVisible()
+    return window.context_bar._width_of_the_rest()
+
+
+def test_a_custom_glass_chosen_where_it_just_fits_stays_in_the_bar(application):
+    width_px = width_a_custom_glass_needs_px(application) + 10
+    window = new_window(application)
+    window.resize(width_px, 800)
+    window.activateWindow()
+    window.tools.choose_tool(Tool.ADD_BEAM_SPLITTER_CUBE)
+    material_box = window.context_bar.cube_settings.material_choice.material_box
+    material_box.setFocus()
+    application.processEvents()
+    assert cube_page(window).isVisible() and material_box.hasFocus()
+    # Its boxes appear one by one, and the page must never be too wide on the way: behind >>
+    # even for a moment, the drop-down loses the keyboard (#640)
+    choose(material_box, "custom")
+    application.processEvents()
+    assert cube_page(window).isVisible()
+    assert material_box.hasFocus()
 
 
 def test_a_page_made_narrower_behind_the_button_comes_back(application):
+    too_narrow_px = width_a_custom_glass_needs_px(application) - 10
     window = new_window(application)
     window.tools.choose_tool(Tool.ADD_BEAM_SPLITTER_CUBE)
     material_box = window.context_bar.cube_settings.material_choice.material_box
     choose(material_box, "custom")
+    application.processEvents()
     window.resize(window.minimumSizeHint().width(), 800)
     application.processEvents()
-    assert not cube_page(window).isVisible()  # no room for a custom glass's numbers
-    # Without the numbers it is narrower, though hidden widgets do not say so (#640)
+    assert not cube_page(window).isVisible()
+    # A named glass needs less room, though the hidden widgets do not say so (#640)
     choose(material_box, "N-SF1")
-    window.resize(NARROW_SCREEN_PX + LINUX_TEXT_ROOM_PX, 800)
+    application.processEvents()
+    window.resize(too_narrow_px, 800)  # for a custom glass, not for a named one
     application.processEvents()
     assert cube_page(window).isVisible()
 

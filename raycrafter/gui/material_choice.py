@@ -192,7 +192,8 @@ class MaterialChoice(QWidget):
 
     def _show_custom_boxes(self, shown: bool) -> None:
         # Showing a box lays the whole bar out at once. So make room first and take it back
-        # last: a page too wide even for a moment goes behind the bar's >> button (#640).
+        # last: a page too wide even for a moment goes behind the bar's >> button and back,
+        # which takes the keyboard from the drop-down just used (#640).
         if shown:
             self._make_room(True)
         for widget in self.custom_widgets:

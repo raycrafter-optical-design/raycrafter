@@ -245,7 +245,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
-  by windows and media. It emits `custom_shown` before the boxes appear and after they go: showing one lays the whole bar out at once, so what makes room for them (its drop-down, the cube's coating box) is narrowed first, or the page goes behind >> (#640).
+  by windows and media. It emits `custom_shown` before the boxes appear and after they go: showing one lays the whole bar out at once, so what makes room for them (its drop-down, the cube's coating box) is narrowed first, or the page passes behind >> and its drop-down loses the keyboard's focus (#640).
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the wave plates' button's menu (`POLARISATION_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
