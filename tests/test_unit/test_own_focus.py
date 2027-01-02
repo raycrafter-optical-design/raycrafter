@@ -178,3 +178,12 @@ def test_the_choice_is_saved_and_older_files_open_without_one(tmp_path, choice):
     opened = OpticalModel()
     opened.load_project(path)
     assert opened.state.ignore_field_curvature is choice
+
+
+def test_a_hopeless_wave_is_not_searched_for_its_brightest_focus(monkeypatch):
+    """The search takes memory with the aberrations: gigabytes at a thousand waves."""
+    (wave,) = waves_at({"W222": 30.0})
+    monkeypatch.setattr(own_focus, "_brightest_shift_mm", lambda *_args: pytest.fail("searched"))
+    point = own_focus.at_own_focus([wave])
+    assert point.rms_waves[0] > own_focus.SEARCHED_UP_TO_RMS_WAVES
+    assert not point.strehl[0] > 0.1

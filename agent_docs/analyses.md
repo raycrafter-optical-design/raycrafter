@@ -587,7 +587,8 @@ choose, as Zemax's plot, else -1 to 1) and
   (astigmatism counts) and for wavelengths used together. `at_own_focus(waves)` -> `FocusedPoint`: RMS at its smallest, Strehl at
   its highest (another place with strong astigmatism; `brightest_place`, shared with `c.far_field`), `shift_mm` from the RMS one (bow,
   tilt). Nothing traced: `c.reference_sphere.carried` gives the wave that a trace to the moved plane would (1e-9 waves; `PupilWave.refocused` is
-  near enough for small moves only); 4 ms, some 16 with the search (Strehl < 0.8). `OS.ignore_field_curvature` (None: where a mirror scans) is
+  near enough for small moves only); 4 ms, some 16 with the search (Strehl < 0.8); none over
+  `SEARCHED_UP_TO_RMS_WAVES`, whose memory would have no end. `OS.ignore_field_curvature` (None: where a mirror scans) is
   read only through `ignores_field_curvature(state)` (an `EvaluatedState`: by its whole design). The compute functions read it, so
   sweep, scan map, RMS spot, report, tools and Bench follow; `wavefront_results.judge_waves` gives each point its own focus
   (`WaveQuality.shift_mm`, `at_own_foci`), and light far from any focus (`out_of_focus`) keeps the plane's numbers. PSF, MTF, Zernike and OPD stay on the

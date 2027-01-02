@@ -137,7 +137,7 @@ class SampleScale:
 
 def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale | None:
     """How a shift of the focus comes to the sample of a scanning microscope; None where no mirror
-    scans, as the image may then be anything's.
+    scans the light by there, as the image may then be anything's.
 
     Parameters
     ----------
@@ -149,7 +149,7 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
         that lens's.
     """
     whole = (state.whole_design if isinstance(state, EvaluatedState) else None) or state
-    if not has_scanners(whole):
+    if not has_scanners(state):  # one behind the evaluation plane has moved no light there
         return None
     share, at_end = 1.0, state
     if whole is not state:
@@ -186,6 +186,11 @@ def _objective(state: OpticalState) -> list[PlacedLens]:
         element
         for number in sorted(objective_elements(state))
         if isinstance(element := state.elements[number], PlacedLens)
+    ] or [
+        # One from its datasheet is known without the mark
+        element
+        for element in state.elements
+        if isinstance(element, PlacedLens) and element.is_objective
     ]
     if not lenses:
         return []
@@ -227,7 +232,7 @@ def _goes_to_mirror(state: OpticalState) -> bool:
         for number, element in enumerate(state.elements)
         if any(element is lens for lens in state.focusing_elements)
     ]
-    return bool(lenses) and mirrors[0] < lenses[-1] < mirrors[-1]
+    return bool(lenses and mirrors) and mirrors[0] < lenses[-1] < mirrors[-1]
 
 
 def _to_the_end(
@@ -242,9 +247,7 @@ def _to_the_end(
     (end,) = trace_wavefronts(whole, [whole.selected_field], SWEEP_PUPIL_SAMPLES)
     if here.unavailable_reason or end.unavailable_reason:
         return None
-    parallel_end = not end.has_image and end.is_collimated
-    if not (end.has_image or parallel_end):
-        return None
+    parallel_end = not end.has_image and end.is_collimated  # else an image, in focus or not
     here = here.against_plane_wave() if collimated else here
     end = end.against_plane_wave() if parallel_end else end
     if not (here.numerical_aperture > 0.0 and end.numerical_aperture > 0.0):

@@ -179,6 +179,7 @@ def describe_open_report(
         return {"report_open": False, "message": message}
     changed = design_changes(report.design, design_now)
     if report.result.get("judged_by") == LIGHT_JUDGED:
+        changed = [key for key in changed if key != "ignore_field_curvature"]  # it has no image
         changed += [
             key for key in LIGHT_CHANGE_WORDS if report.design.get(key) != design_now.get(key)
         ]

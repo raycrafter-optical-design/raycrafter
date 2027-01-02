@@ -24,8 +24,10 @@ from raycrafter.core.focal_bow import (
     sample_scale,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.own_focus import ignores_field_curvature, own_shift_mm
 from raycrafter.core.perturbation import ElementErrors, perturbed
+from raycrafter.core.placement import append_element
 from raycrafter.core.plot_geometry import psf_text
 from raycrafter.core.state import state_from_dict, state_to_dict
 from raycrafter.core.wavefront import trace_wavefronts
@@ -254,3 +256,34 @@ def test_a_scan_lens_marked_as_the_back_aperture_is_no_objective():
     scale = sample_scale(parabolic_scan_engine_catalogue())
     assert "assumed objective" in scale.assumed and "tube lens" in scale.assumed
     assert not sample_scale(two_photon_cousa()).assumed
+
+
+def expander_before_the_scanners(image_moved_mm: float) -> OpticalModel:
+    """A beam expander, scan mirrors and a lens, looked at right behind the expander."""
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-050-A", "Thorlabs")
+    model.insert_lens("AC254-100-A", model.state.elements[0].back_z + 140.0, "Thorlabs")
+    model.add_scanner("GVS002")
+    model.add_lens("AC254-100-A", "Thorlabs")
+    model.state.fields[0].diameter_mm = 3.0
+    model.autofocus()
+    model.set_image_z(model.state.image_z + image_moved_mm)
+    model.set_evaluation_plane(model.state.elements[1].back_z + 5.0)
+    return model
+
+
+@pytest.mark.parametrize("image_moved_mm", [0.0, 60.0])
+def test_in_front_of_the_scan_mirrors_there_is_no_scan_to_bow(image_moved_mm):
+    model = expander_before_the_scanners(image_moved_mm)
+    for ignore in (None, False):
+        model.set_ignore_field_curvature(ignore)
+        sheet = model.compute_wavefront_vs_field(points=3).sheet
+        assert sheet is None or not sheet.is_large
+
+
+def test_an_objective_from_its_datasheet_needs_no_mark():
+    model = OpticalModel(empty=True)
+    model.add_scanner("GVS002")
+    assert sample_scale(model.state).assumed
+    append_element(model.state, model.make_objective(AplanaticObjective(15.0, 0.3, 1.0)))
+    assert not sample_scale(model.state).assumed

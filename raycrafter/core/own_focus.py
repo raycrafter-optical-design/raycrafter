@@ -47,6 +47,9 @@ SMALL_ABERRATIONS_STREHL = 0.8
 FOCUS_SEARCH_RMS = 4.0
 FOCUS_STEP_WAVES_RMS = 0.07  # a quarter of a wave of defocus at the rim
 FOCUS_CLOSER_LOOKS = 3
+# With a larger RMS error left no focus is good, and the search for the best takes time and memory in
+# proportion to it: the Strehl ratio is then that at the focus of the smallest RMS error.
+SEARCHED_UP_TO_RMS_WAVES = 1.0
 EQUAL_FOCI_SHARE = 0.01  # peaks this near the brightest count as equal to it
 FOCUS_SEARCH_PIXELS = 33  # across ``PEAK_SEARCH_AIRY_RADII`` either side
 FOCUS_CORRECTIONS = 2  # of the smallest RMS error's place, from the phases at it
@@ -141,10 +144,9 @@ def own_shifts_mm(waves: Sequence[PupilWave], groups: Sequence[Sequence[int]]) -
 
 def asks_for_sheet(state: OpticalState) -> bool:
     """Whether the foci of the field are looked for: where each point is judged at its own, or a
-    mirror scans, whose bow is pointed out where it is large however it is judged
-    (``focal_bow``)."""
-    whole = state.whole_design if isinstance(state, EvaluatedState) else None
-    return ignores_field_curvature(state) or has_scanners(whole or state)
+    mirror has scanned the light by the plane, whose bow is pointed out where it is large however it
+    is judged (``focal_bow``)."""
+    return ignores_field_curvature(state) or has_scanners(state)
 
 
 def moved_with_rays(wave: PupilWave, shift_mm: float) -> PupilWave:
@@ -179,7 +181,8 @@ def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:
     focused = [_without_spread(carried(wave, shift_mm)) for wave in waves]
     rms_waves = np.array([wave.rms_waves for wave in focused])
     strehl = _strehls(focused)
-    if not strehl.min() >= SMALL_ABERRATIONS_STREHL:  # or one is NaN
+    is_small = strehl.min() >= SMALL_ABERRATIONS_STREHL  # not where one is NaN
+    if not is_small and rms_waves.max() <= SEARCHED_UP_TO_RMS_WAVES:
         further_mm = _brightest_shift_mm(focused, rms_waves, shift_mm)
         brightest = _strehls([_moved(wave, further_mm) for wave in focused])
         if np.nan_to_num(brightest).min() > np.nan_to_num(strehl).min():
