@@ -216,6 +216,21 @@ EXPLANATIONS = {
             "ratio is that of a perfect lens focusing the light.",
         ],
     ),
+    "scan_map": (
+        "Quality over the scan",
+        [
+            "How good the image is at every pair of scan angles, both signs of each, at the "
+            "wavelength stated. Each cell is the field at the angles of its middle; hover for "
+            "its numbers. The fields of the design do not set the grid.",
+            "A framed cell is <b>diffraction limited</b>: a Strehl ratio of 0.8 or more, or an RMS "
+            "wavefront error of about 0.075 waves or less. Light colours are good in both maps, and "
+            "the Strehl ratio's always run from 0 to 1. A missing corner means part of the light is "
+            "cut off there.",
+            "The image plane is flat and stays where it is, so a curved or tilted focus counts as "
+            "error here. The plots against scan angle follow one line of this map: the row, or "
+            "column, where the slow scanner stands.",
+        ],
+    ),
     "vignetting": (
         "Vignetting and relative illumination",
         [

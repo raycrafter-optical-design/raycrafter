@@ -252,6 +252,26 @@ def test_the_grid_of_scan_points_hides_a_whole_line(browser, tmp_path):
     page.close()
 
 
+def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_path):
+    """#645: both maps, every cell with its value, and both values in the read-out."""
+    model = OpticalModel(empty=True)
+    model.state = parabolic_scan_engine()
+    path = tmp_path / "scan.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    card = page.locator("#card-scan_map")
+    assert card.locator(".scan-map-view").count() == 2
+    assert card.locator(".scan-cell-text").count() == 50
+    card.locator(".scan-cell").first.hover()
+    said = card.locator(".chart-tip:visible").text_content()
+    assert "x=-10.00°, y=-10.00°" in said and "Strehl ratio" in said and "RMS wavefront" in said
+    assert errors == []
+    page.close()
+
+
 def test_resting_on_a_field_chip_dims_the_other_fields(fields_page):
     page, _errors = fields_page
     page.locator('.field-chip[data-field="1"]').hover()

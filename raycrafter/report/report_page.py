@@ -26,7 +26,7 @@ def page_html(
     legend: str,
     explanation_json: str,
     scene_scripts: str,
-    scripts: tuple[str, ...] = ("charts.js", "linked.js"),
+    scripts: tuple[str, ...] = ("charts.js", "scan_map.js", "linked.js"),
     head_script: str = "",
     footer: str = "Click the ? beside any plot to see what it shows. Esc closes the note. "
     "Keys: j and k between sections, / to jump to a plot.",

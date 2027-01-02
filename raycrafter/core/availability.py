@@ -47,6 +47,7 @@ from raycrafter.core.optic_builder import build_optic, is_afocal
 from raycrafter.core.phantom_settings import design_phantom
 from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.replacement import focal_length_mm
+from raycrafter.core.scan_map import scan_map_reason
 from raycrafter.core.scattered_collection import phantom_unavailable_reason
 from raycrafter.core.spots import SpotResult
 from raycrafter.core.star_field import star_field_reason
@@ -76,6 +77,7 @@ NOT_FOR_AFOCAL_PHANTOM = (
     "two_photon",
     "two_photon_scan",
     "wavefront_vs_field",
+    "scan_map",
     "wavefront_map",
     "zernike",
     "zernike_triangle",
@@ -351,6 +353,7 @@ def unavailable_reasons(
         "two_photon": two_photon_reason(state),
         "two_photon_scan": two_photon_reason(state) or why_no_sweep(state),
         "mtf": mtf_reason(state, wave),
+        "scan_map": scan_map_reason(state),
     }
     # The star pictures' own rules, then those of the PSF and of an image at all (#379).
     reasons["star_field"] = star_field_reason(state) or (

@@ -34,6 +34,7 @@ CARDS_OF_SECTION = {
         "wavefront_map",
         "zernike",
         "wavefront_vs_field",
+        "scan_map",
         "seidel",
         "incident_angles",
     ),

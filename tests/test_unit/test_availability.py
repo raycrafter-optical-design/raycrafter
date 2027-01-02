@@ -106,6 +106,7 @@ def test_the_rules_the_window_uses_match_the_results():
             "eyepiece_view": compute_eyepiece_view(
                 bench.state(), "albireo", None
             ).unavailable_reason,
+            "scan_map": bench.scan_map().unavailable_reason,
         }
 
 

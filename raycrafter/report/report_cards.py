@@ -15,6 +15,7 @@ from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
@@ -26,7 +27,6 @@ from raycrafter.core.plot_geometry import (
     colour_spot_text,
     distortion_current_value,
     distortion_title,
-    field_name,
     field_of_view_text,
     field_position_text,
     focal_shift_text,
@@ -36,6 +36,7 @@ from raycrafter.core.plot_geometry import (
     vignetting_notes,
     vignetting_text,
 )
+from raycrafter.core.scan_map import scan_map_reason
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import (
     AnyElement,
@@ -69,6 +70,7 @@ from raycrafter.report.scan_fields import (
     swung_text,
     with_labels,
 )
+from raycrafter.report.scan_map_report import marks_text, scan_map_html
 from raycrafter.report.two_photon_figures import draw_two_photon_scan, draw_two_photon_spot
 from raycrafter.report.wavefront_figures import (
     draw_light_sheet,
@@ -157,7 +159,25 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
             ),
             "span-3",
         ),
+        scan_map_card(model),
     ]
+
+
+def scan_map_card(model: OpticalModel) -> str:
+    """The map of the Strehl ratio and wavefront error over a scan (#645); "" unless the design
+    scans in two directions."""
+    if scan_map_reason(model.evaluated_state()):
+        return ""
+    result = model.compute_scan_map()
+    marks = marks_text(result) if not result.unavailable_reason else ""
+    return analysis_card_html(
+        "scan_map",
+        "Quality over the scan",
+        result.unavailable_reason,
+        " &middot; ".join(html.escape(each) for each in ("The whole scan", marks) if each),
+        lambda: scan_map_html(result) + figures.notes_html(result.notes),
+        "span-6",
+    )
 
 
 def two_photon_cards(model: OpticalModel) -> list[str]:

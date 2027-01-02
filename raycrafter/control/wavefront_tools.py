@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
-from raycrafter.core import wavefront
+from raycrafter.core import scan_map, wavefront
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
@@ -40,6 +40,11 @@ def _far_field_numbers(far: FarField | None) -> dict | None:
         "vergence_y_dioptres": _number(far.vergence_y_dioptres, 6),
         "focal_length_mm": far.focal_length_mm,
     }
+
+
+def _scan_axis(name: str, angles_deg: np.ndarray) -> dict:
+    """One axis of a scan map: its scanner and the angles."""
+    return {"name": name, "angles_deg": [_number(angle) for angle in angles_deg]}
 
 
 class WavefrontTools:
@@ -157,6 +162,37 @@ class WavefrontTools:
             "note": missing_text(scan),
         }
 
+    def get_scan_map(self, points: int = scan_map.GRID_SIZES[0]) -> dict:
+        """Strehl ratio and RMS wavefront error (waves) over the whole of a scan in two
+        directions, for the selected field's beam and wavelength: how good the image is in the
+        corners too, and whether it is lopsided.
+
+        across and up are the two scanners (name, and angles_deg from one end of the scan to the
+        other). strehl, strehl_bound, rms_wavefront_waves and light have a row for each angle of up,
+        and in it a value for each angle of across; light is "all", "cut" (part of it cut off) or
+        "none". 0.8 or more is diffraction limited; strehl_bound is as in get_psf. The grid is even,
+        not the design's fields, points (odd; 5 or 9) cells each way; 9 takes a few seconds. Focus
+        first (autofocus). collimated and notes are as in get_wavefront_vs_field. note says why
+        there is no map: it needs two scanners that move the beam in different directions.
+        get_plot("scan_map") draws it.
+        """
+        result = self.model.compute_scan_map(points)
+        light = np.where(result.lit, np.where(result.vignetted, "cut", "all"), "none")
+        return {
+            "field_index": result.field_index,
+            "wavelength_nm": result.wavelength_nm,
+            "across": _scan_axis(result.across_name, result.across_deg),
+            "up": _scan_axis(result.up_name, result.up_deg),
+            "other_scanners": result.others,
+            "strehl": [[_number(value) for value in row] for row in result.strehl],
+            "strehl_bound": [[_number(value) for value in row] for row in result.strehl_bound],
+            "rms_wavefront_waves": [[_number(value) for value in row] for row in result.rms_waves],
+            "light": light.tolist(),
+            "collimated": result.collimated,
+            "notes": result.notes,
+            "note": result.unavailable_reason,
+        }
+
     def get_light_sheet(self) -> dict:
         """A light sheet's thickness: the profile across the line focus of a cylindrical lens,
         for the selected field, from diffraction.
@@ -231,11 +267,13 @@ class WavefrontTools:
         the Strehl ratio is worked out). Focus first (autofocus). With a
         collimated output (collimated is true; nothing to focus) each wavefront is compared
         with a plane wave. notes name a part whose edge cuts the light far from the pupil at
-        some of the angles: the Strehl ratio leaves out the diffraction there.
+        some of the angles: the Strehl ratio leaves out the diffraction there. With scanners only
+        the fast one is swung: scan_line says where the other stands (see get_scan_map).
         """
         result = self.model.compute_wavefront_vs_field(max_angle_deg, points)
         return {
             "field_index": result.field_index,
+            "scan_line": result.scan_line,
             "angle_deg": [_number(angle) for angle in result.angles_deg],
             "curves": [
                 {

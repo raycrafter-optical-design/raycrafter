@@ -34,6 +34,7 @@ from raycrafter.core import (
     phantom_settings,
     polarisation,
     polychromatic,
+    scan_map,
     scattered_collection,
     scattered_rays_at,
     scene,
@@ -335,6 +336,10 @@ class ModelAnalyses:
         return wavefront_results.compute_wavefront_vs_field(
             self.evaluated_state(), max_angle_deg, points
         )
+
+    def compute_scan_map(self, points: int = scan_map.GRID_SIZES[0]) -> scan_map.ScanMapResult:
+        """Strehl and wavefront error over both scan angles (``scan_map.compute_scan_map``)."""
+        return scan_map.compute_scan_map(self.evaluated_state(), points)
 
     def compute_wavefront_map(self) -> wavefront_map.WavefrontMapResult:
         """The selected field's OPD across its pupil (``wavefront_map.compute_wavefront_map``)."""

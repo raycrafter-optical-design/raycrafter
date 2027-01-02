@@ -89,6 +89,7 @@ from raycrafter.gui.parts_list_window import MENU_ENTRY as PARTS_ENTRY
 from raycrafter.gui.phantom_results import PhantomResults
 from raycrafter.gui.polarisation_parts_browser import DRAWER_SHARE as POLARISATION_DRAWER_SHARE
 from raycrafter.gui.polarisation_parts_browser import PolarisationPartsBrowser
+from raycrafter.gui.scan_map_panel import ScanMapPanel
 from raycrafter.gui.scanner_browser import DRAWER_SHARE as SCANNER_DRAWER_SHARE
 from raycrafter.gui.scanner_browser import ScannerBrowser
 from raycrafter.gui.scattered_light import ScatteredLight
@@ -159,6 +160,7 @@ class WindowLayout(_MainWindowPart):
         self.footprint_diagram_panel = FootprintDiagramPanel()
         self.alignment_card_panel = AlignmentCardPanel()  # #448: drawn live, never faded
         self.quality_panel = QualityVsFieldPanel()  # RMS spot, RMS wavefront or Strehl (#345)
+        self.scan_map_panel = ScanMapPanel()  # "Quality 2D" (#645), on a thread of its own
         self.vignetting_panel = VignettingPanel()
         self.psf_panel = PsfPanel()
         self.two_photon_panel = TwoPhotonPanel()  # #595: its sums on a thread of their own
@@ -171,10 +173,22 @@ class WindowLayout(_MainWindowPart):
         self.star_test_panel = StarTestPanel()
         self.eyepiece_view_panel = EyepieceViewPanel()  # #417
         self.eyepiece_view_panel.is_paused = self.is_dragging  # its animation waits for a drag
+        for titled_panel in (  # they name a scan position by its angles (#645)
+            self.spot_panel,
+            self.detector_panel,
+            self.psf_panel,
+            self.psf_panel.light_sheet_plot,
+            self.opd_fan_panel,
+            self.wavefront_map_panel,
+            self.zernike_panel,
+            self.back_aperture_panel,
+        ):
+            titled_panel.field_title = self.field_title
         for job in (
             self.detector_panel.phantom_job,
             self.footprint_diagram_panel.phantom_job,
             self.star_field_panel.job,
+            self.scan_map_panel.job,
             self.star_test_panel.job,
         ):
             job.is_paused = self.is_dragging  # so does the photons' or stars' next run
@@ -188,6 +202,7 @@ class WindowLayout(_MainWindowPart):
             self.footprint_panel.plot_widget,
             self.footprint_diagram_panel.plot_widget,
             *self.quality_panel.plots,
+            *self.scan_map_panel.plots,
             self.vignetting_panel,
             self.psf_panel.plot_widget,
             self.psf_panel.light_sheet_plot,
@@ -225,6 +240,7 @@ class WindowLayout(_MainWindowPart):
                 "field_curvature": ("Field curv.", self.curvature_panel),
                 "distortion": ("Distortion", self.distortion_panel),
                 "quality": ("Quality", self.quality_panel),
+                "scan_map": ("Quality 2D", self.scan_map_panel),
                 "vignetting": ("Vignetting", self.vignetting_panel),
                 "back_aperture": ("Back aperture", self.back_aperture_panel),
                 "opd_fan": ("OPD fan", self.opd_fan_panel),
@@ -271,6 +287,7 @@ class WindowLayout(_MainWindowPart):
             self.curvature_panel: self.update_field_curvature,
             self.distortion_panel: self.update_distortion,
             self.quality_panel: lambda: self.quality_panel.refresh(self.model),
+            self.scan_map_panel: lambda: self.refresh_star_picture(self.scan_map_panel),
             self.vignetting_panel: lambda: self.vignetting_panel.refresh(self.model),
             self.back_aperture_panel: lambda: self.back_aperture_panel.refresh(self.model),
             self.opd_fan_panel: lambda: self.opd_fan_panel.refresh(self.model),
@@ -770,7 +787,12 @@ class WindowLayout(_MainWindowPart):
         self.alignment_card_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.alignment_card_panel)
         )
-        for star_panel in (self.star_field_panel, self.star_test_panel, self.eyepiece_view_panel):
+        for star_panel in (
+            self.star_field_panel,
+            self.star_test_panel,
+            self.eyepiece_view_panel,
+            self.scan_map_panel,
+        ):
             star_panel.settings_changed.connect(
                 lambda panel=star_panel: self.update_panel_if_shown(panel)
             )

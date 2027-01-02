@@ -267,9 +267,9 @@ class AnalysisMethods:
             ``"distortion"``, ``"footprint"`` (the field of view on the image plane),
             ``"footprint_diagram"`` (the rim of every field's beam on one surface),
             ``"rms_vs_field"``, ``"vignetting"``,
-            ``"psf"``, ``"two_photon"``, ``"two_photon_scan"``, ``"wavefront_vs_field"``, ``"back_aperture"``,
-            ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``, ``"transmission"``,
-            ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
+            ``"psf"``, ``"two_photon"``, ``"two_photon_scan"``, ``"wavefront_vs_field"``, ``"scan_map"``,
+            ``"back_aperture"``, ``"pupil_walk"``, ``"pupil_power"``, ``"focal_rays"``, ``"teaching"``,
+            ``"transmission"``, ``"dispersion"``, ``"colour_spot"``, ``"colour_mtf"``, ``"focal_shift"``,
             ``"image_simulation"``, ``"star_field"``, ``"star_test"`` (``PLOT_KINDS``).
         field_index : int, optional
             The field for the single-field plots; the selected one if left out.

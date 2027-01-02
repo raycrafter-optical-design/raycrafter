@@ -54,6 +54,7 @@ KIND_LABELS = {
     "two_photon": "Two-photon spot",
     "two_photon_scan": "Two-photon spot across the scan",
     "wavefront_vs_field": "Wavefront against field",
+    "scan_map": "Quality over the scan",
     "colour_spot": "Spots by wavelength",
     "colour_mtf": "MTF by wavelength",
     "focal_shift": "Focus shift by wavelength",

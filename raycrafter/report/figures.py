@@ -26,6 +26,7 @@ from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_colours import field_colours, wavelength_colours
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import (
     BackApertureResult,
     FootprintResult,
@@ -74,6 +75,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
+from raycrafter.core.scan_map import compute_scan_map
 from raycrafter.core.scan_view import scan_views
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
@@ -807,6 +809,7 @@ PLOT_KINDS = (
     "two_photon",
     "two_photon_scan",
     "wavefront_vs_field",
+    "scan_map",
     "colour_spot",
     "colour_mtf",
     "focal_shift",
@@ -858,6 +861,7 @@ EVALUATION_PLANE_PLOTS = (
     "two_photon",
     "two_photon_scan",
     "wavefront_vs_field",
+    "scan_map",
     "colour_spot",
     "colour_mtf",
     "focal_shift",
@@ -869,6 +873,18 @@ EVALUATION_PLANE_PLOTS = (
     "seidel",  # the sums of the surfaces in front of the plane (#249)
     "zernike",
     "zernike_triangle",
+)
+# The plots that swing the selected field: with scanners, along one line of the scan (#645).
+SWEEP_PLOTS = (
+    "field_curvature",
+    "distortion",
+    "footprint",
+    "rms_vs_field",
+    "vignetting",
+    "two_photon_scan",
+    "wavefront_vs_field",
+    "pupil_walk",
+    "pupil_power",
 )
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
@@ -900,7 +916,8 @@ def draw_named_plot(
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it. The plots of
     ``EVALUATION_PLANE_PLOTS`` are worked out at the evaluation plane while it is separate, and
-    say so at the top (#245).
+    say so at the top (#245). On a bench that scans, those of ``SWEEP_PLOTS`` say in a footnote
+    which line of the scan they follow (``field_names.scan_line``).
     """
     caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
     figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams, choices)
@@ -909,7 +926,10 @@ def draw_named_plot(
             0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
         )
         figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
-    note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
+    notes = [image_orientation_text(state)] if kind in ORIENTED_PLOTS else []
+    if kind in SWEEP_PLOTS:  # which line of a scan it follows (#645)
+        notes.append(scan_line(state, state.selected_field_index))
+    note = ". ".join(filter(None, notes))
     if note:
         figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
         figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
@@ -997,6 +1017,10 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotCh
         if kind == "psf":
             return wavefront_figures.draw_psf(compute_psf(state))
         return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
+    if kind == "scan_map":
+        from raycrafter.report import scan_map_report  # here: it imports this module
+
+        return scan_map_report.draw_scan_map(compute_scan_map(state))
     if kind in ("two_photon", "two_photon_scan"):
         from raycrafter.report import two_photon_figures  # here: it imports this module
 

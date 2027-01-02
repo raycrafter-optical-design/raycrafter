@@ -22,6 +22,7 @@ HOVER = "#ddc89f"  # a flat button under the pointer
 PRESSED = "#d1b887"  # a flat button that is latched on
 TEXT = "#3b2f22"  # sepia ink
 ON_DARK = "#ffffff"  # lettering over a black picture (the PSF's axis names)
+ON_LIGHT = "#000000"  # lettering over a light colour of QUALITY_SCALE
 CARD = "#1f1d1c"  # the alignment card's matte black (#448)
 CARD_PRINT = "#e6e0d4"  # the lines and lettering printed on the alignment card
 TEXT_SECONDARY = "#66553f"  # labels beside controls
@@ -180,6 +181,13 @@ def is_hex_colour(text: str) -> bool:
 # most this, so that yellows, greens and cyans still read on paper.
 PICKED_HUE_BRIGHTNESS = 0.85
 PICKED_HUE_MAX_LUMINANCE = 0.4
+
+
+# How good an image is over a scan (``core.scan_map``), worst to best, evenly spaced: matplotlib's
+# "cividis", whose lightness rises evenly and which reads the same to colour-blind people.
+QUALITY_SCALE = (
+    "#00224e", "#1a386f", "#434e6c", "#61656f", "#7d7c78", "#9b9476", "#bcae6c", "#dec958", "#fee838",
+)  # fmt: skip
 
 
 def relative_luminance(colour: str) -> float:

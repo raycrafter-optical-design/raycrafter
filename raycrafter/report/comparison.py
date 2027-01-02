@@ -56,6 +56,7 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     magnification_text,
 )
+from raycrafter.core.scan_map import RMS_WAVEFRONT, compute_scan_map, top_of_scale
 from raycrafter.core.scan_view import swept_sections
 from raycrafter.core.section_view import X_SECTION, Y_SECTION
 from raycrafter.core.spots import SpotResult, airy_ring
@@ -77,6 +78,7 @@ from raycrafter.report.charts import chart_html
 from raycrafter.report.collection_report import headline_text
 from raycrafter.report.comparison_metrics import SearchFigures, figures_from_plain
 from raycrafter.report.phantom_report import phantom_result, phantom_tile, usable
+from raycrafter.report.scan_map_report import draw_scan_map
 
 # The plots compared, in order, with their row titles. Through-focus and RMS against field angle
 # are in the overlay (``comparison_charts``) instead.
@@ -89,6 +91,7 @@ COMPARED_PLOTS = (
     ("field_curvature", "Field curvature"),
     ("grid_distortion", "Grid distortion"),
     ("distortion", "Distortion"),
+    ("scan_map", "Quality over the scan"),
 )
 
 # Of these, those that the page of a search has as one chart for all designs
@@ -412,7 +415,7 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
     z range of them all, so that none leaves part of the shared axis empty. The field curvature
     of every design is drawn from its own focus on the axis, so that the curves' shapes can be
     compared though the designs are focused differently, and in the unit of the largest shift
-    among them, as the row's plots share their numbers.
+    among them, as the row's plots share their numbers. The maps over a scan share their colours.
     """
     if kind == "focal_rays":
         results = [compute_focal_rays(state, largest_angle_field_index(state)) for state in states]
@@ -447,6 +450,11 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             )
             for state, curvature in zip(states, curvatures)
         ]
+    if kind == "scan_map":  # one scale of colours for the row, the largest wavefront error's
+        maps = [compute_scan_map(state) for state in states]
+        rms_top = max(top_of_scale(each, RMS_WAVEFRONT) for each in maps)
+        width_inches = figure_width_inches(len(states))
+        return [draw_scan_map(each, True, width_inches, rms_top) for each in maps]
     choices = figures.PlotChoices(section=_compared_section(states))
     return [figures.draw_named_plot(state, kind, choices=choices) for state in states]
 

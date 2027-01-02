@@ -87,6 +87,7 @@ NOT_FOR_LIGHT_GUIDE = (
     "grid_distortion",
     "distortion",
     "wavefront_vs_field",
+    "scan_map",
     "colour_spot",
     "colour_mtf",
     "focal_shift",

@@ -15,7 +15,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core import scan_map
 from raycrafter.core.light_sheet import LightSheetResult, compute_light_sheet
+from raycrafter.core.scan_map import ScanMapResult, compute_scan_map
 from raycrafter.core.seidel import SeidelResult, compute_seidel
 from raycrafter.core.two_photon import (
     SCAN_POINTS,
@@ -191,6 +193,41 @@ class WavefrontMethods:
         [True, False, False]
         """
         return compute_wavefront_vs_field(self._evaluated(field_index), max_angle_deg, points)
+
+    def scan_map(
+        self, field_index: int | None = None, points: int = scan_map.GRID_SIZES[0]
+    ) -> ScanMapResult:
+        """Strehl ratio and RMS wavefront error over the whole of a scan in two directions, for
+        the beam of one field (default: selected), at its wavelength.
+
+        ``strehl`` and ``rms_waves`` have a row for each of ``up_deg`` and a column for each of
+        ``across_deg``: the scan angles of the scanners ``up_name`` and ``across_name``, from one
+        end of each one's scan to the other. The grid is even and its own, not the design's
+        fields. ``strehl_bound``, ``collimated`` and ``notes`` are as for ``wavefront_vs_field``,
+        ``lit`` is False where no light gets through and ``vignetted`` True where some is cut off.
+        The image plane stays where it is, so ``autofocus()`` first.
+
+        Without two scanners that move the beam in different directions ``unavailable_reason``
+        says so and the arrays are empty.
+
+        Parameters
+        ----------
+        field_index : int, optional
+            The field whose beam is scanned.
+        points : int
+            Cells each way, an odd number: 5 takes about as long as three sweeps, 9 three times that.
+
+        Raises
+        ------
+        ValueError
+            If there is no such field, or ``points`` is even or out of range.
+
+        Example
+        -------
+        >>> Bench().scan_map().unavailable_reason
+        'Needs two scanners that move the beam in different directions'
+        """
+        return compute_scan_map(self._evaluated(field_index), points)
 
     def seidel(self, field_index: int | None = None) -> SeidelResult:
         """The Seidel (third-order) coefficients of every lens surface and their sums, for one

@@ -75,12 +75,13 @@ class PicturePanel(QWidget):
     """A row of settings, a picture and a note line; the work on a thread."""
 
     settings_changed = pyqtSignal()  # the main window redraws the panel if it is in front
+    background, title_colour = "k", palette.ON_DARK
 
     def __init__(self, x_label: str, y_label: str, zoomable: bool) -> None:
         super().__init__()
         self.plot_widget = pg.PlotWidget()
         style_plot(self.plot_widget, x_label, y_label, zoomable=zoomable)
-        self.plot_widget.setBackground("k")
+        self.plot_widget.setBackground(self.background)
         # A plot widget asks for ~480 px of height, which squeezed the side view away (#288).
         self.plot_widget.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
         self.notes = NoteLine()
@@ -104,7 +105,7 @@ class PicturePanel(QWidget):
 
     def set_title(self, text: str) -> None:
         self.title = text
-        self.plot_widget.getPlotItem().setTitle(text, size="10pt", color=palette.ON_DARK)
+        self.plot_widget.getPlotItem().setTitle(text, size="10pt", color=self.title_colour)
 
     def request(self, model: OpticalModel, work, *settings) -> None:
         """Start working out the picture of the design (a copy of it) unless it is shown."""
