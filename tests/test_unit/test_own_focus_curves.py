@@ -287,3 +287,25 @@ def test_an_objective_from_its_datasheet_needs_no_mark():
     assert sample_scale(model.state).assumed
     append_element(model.state, model.make_objective(AplanaticObjective(15.0, 0.3, 1.0)))
     assert not sample_scale(model.state).assumed
+
+
+@pytest.mark.parametrize("moved_mm", [6.0, -8.0])
+def test_a_tube_lens_out_of_place_does_not_make_the_bow_large(moved_mm):
+    """Its light is then nearly parallel, with an NA so small that the bow came to 2 mm."""
+    model = OpticalModel(empty=True)
+    model.state = two_photon_cousa()
+    model.delete_element(6)
+    model.delete_element(5)  # the objective: the bench ends with the tube lens
+    model.move_to(4, model.state.elements[4].z + moved_mm)
+    model.set_evaluation_plane(model.state.elements[3].back_z + 40.0)
+    sheet = model.compute_wavefront_vs_field().sheet
+    assert sheet.at_sample_um == pytest.approx(1.3, abs=0.1)
+    assert not sheet.is_large
+
+
+def test_an_objective_in_front_of_the_mirrors_is_not_the_one_at_the_sample():
+    model = OpticalModel(empty=True)
+    append_element(model.state, model.make_objective(AplanaticObjective(15.0, 0.3, 1.0)))
+    model.add_scanner("GVS002")
+    model.add_lens("AC254-100-A", "Thorlabs")
+    assert "an assumed objective" in sample_scale(model.state).assumed

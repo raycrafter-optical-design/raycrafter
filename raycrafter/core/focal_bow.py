@@ -164,7 +164,7 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
     stand_in_mm, to_mirror = _stand_in(at_end)
     if stand_in_mm is not None or collimated:
         focal_mm = PERFECT_LENS_FOCAL_LENGTH_MM if stand_in_mm is None else stand_in_mm
-        to_mirror = to_mirror or (stand_in_mm is None and _goes_to_mirror(at_end))
+        to_mirror = to_mirror or (stand_in_mm is None and _goes_to_mirror(whole))
         um = parallel_at_sample_um(1.0 / focal_mm**2, to_mirror=to_mirror)
         return SampleScale(share * um, after_mirror if to_mirror else lens)
     objective = _objective(at_end)
@@ -178,18 +178,20 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
 
 
 def _objective(state: OpticalState) -> list[PlacedLens]:
-    """The lenses of the objective on the bench; none without one. A scan lens may be marked as the
+    """The lenses of the objective at the sample; none without one. It is behind the last mirror that
+    scans: one in front of it only brings the light. A scan lens may be marked as the
     back aperture too, and then is none: its focal length is over ``LONGEST_OBJECTIVE_MM``."""
     from raycrafter.core.optic_builder import build_optic  # it is above this
 
+    last_mirror = max(_scan_mirrors(state), default=-1)
     lenses = [
         element
         for number in sorted(objective_elements(state))
-        if isinstance(element := state.elements[number], PlacedLens)
+        if number > last_mirror and isinstance(element := state.elements[number], PlacedLens)
     ] or [
         # One from its datasheet is known without the mark
         element
-        for element in state.elements
+        for element in state.elements[last_mirror + 1 :]
         if isinstance(element, PlacedLens) and element.is_objective
     ]
     if not lenses:
@@ -219,14 +221,19 @@ def _stand_in(state: OpticalState) -> tuple[float | None, bool]:
     return last.paraxial_focal_length_mm, last.label == NEXT_MIRROR_LABEL
 
 
-def _goes_to_mirror(state: OpticalState) -> bool:
-    """True if the light meets a further scan mirror behind the last lens that an earlier one scans it
-    through, as in a relay between two mirrors."""
-    mirrors = [
+def _scan_mirrors(state: OpticalState) -> list[int]:
+    """The numbers of the elements that are mirrors which scan, in the order of the light."""
+    return [
         number
         for number, element in enumerate(state.elements)
         if isinstance(element, PlacedMirror) and element.scan is not None
     ]
+
+
+def _goes_to_mirror(state: OpticalState) -> bool:
+    """True if the light meets a further scan mirror behind the last lens that an earlier one scans it
+    through, as in a relay between two mirrors."""
+    mirrors = _scan_mirrors(state)
     lenses = [
         number
         for number, element in enumerate(state.elements)
@@ -247,7 +254,11 @@ def _to_the_end(
     (end,) = trace_wavefronts(whole, [whole.selected_field], SWEEP_PUPIL_SAMPLES)
     if here.unavailable_reason or end.unavailable_reason:
         return None
-    parallel_end = not end.has_image and end.is_collimated  # else an image, in focus or not
+    parallel_end = not end.has_image and end.is_collimated
+    if not (end.has_image or parallel_end or _objective(whole)):
+        # A tube lens a little out of place: the light is nearly parallel, and its tiny NA says
+        # nothing. Behind an objective it goes to the sample, in focus or not.
+        return None
     here = here.against_plane_wave() if collimated else here
     end = end.against_plane_wave() if parallel_end else end
     if not (here.numerical_aperture > 0.0 and end.numerical_aperture > 0.0):
