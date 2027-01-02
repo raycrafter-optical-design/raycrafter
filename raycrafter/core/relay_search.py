@@ -93,6 +93,7 @@ from raycrafter.core.relay_to_buy import (
 )
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.scan_lens_result import poor_sentence
+from raycrafter.core.sealed_parts import elements_of_first
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
     TOGETHER_LISTED,
@@ -326,7 +327,8 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
     light = light_of(request)
     assert request.back_aperture_mm is not None
     for design in designs:
-        assert design.relay is not None
+        assert design.relay is not None and design.state is not None
+        scan_count = elements_of_first(design.state, design.scan_count)
         if light.own_focus:
             _put_on_bench_in_one_colour(design, request)
             continue
@@ -338,7 +340,7 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
                 request.scanner,
                 part,
                 design.relay.lit_mm,
-                design.scan_count,
+                scan_count,
                 request.mirror_width_mm,
             )
             continue
@@ -351,7 +353,7 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
             light,
             request.scanner,
             design.objective,
-            design.scan_count,
+            scan_count,
             request.mirror_width_mm,
         )
 
@@ -525,7 +527,7 @@ def _advice_for_relay(
     return relay_advice(
         request.build_limits.with_source_moved().put_on(design.state),
         wavelengths,
-        design.scan_count - 1,
+        elements_of_first(design.state, design.scan_count) - 1,
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),
         progress=progress,
         stop=stop,

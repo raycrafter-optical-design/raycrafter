@@ -68,6 +68,11 @@ def parts(state: OpticalState) -> list[list[int]]:
     return found
 
 
+def elements_of_first(state: OpticalState, count: int) -> int:
+    """How many elements the first ``count`` parts are made of."""
+    return sum(len(part) for part in parts(state)[:count])
+
+
 def part_number(state: OpticalState, element_index: int) -> int:
     """Which part an element is of, from 1, a sealed part counting once."""
     return sum(not starts_inside(state, index) for index in range(element_index + 1))

@@ -8,14 +8,23 @@ import numpy as np
 import pytest
 
 from raycrafter import Bench
-from raycrafter.core import return_pass, return_pass_edits, sealed_parts, tolerances, tunable_lens
+from raycrafter.core import (
+    relay_search,
+    return_pass,
+    return_pass_edits,
+    sealed_parts,
+    tolerances,
+    tunable_lens,
+)
 from raycrafter.core.beam_expander_parts import BEAM_MM, collimating_focus_mm
 from raycrafter.core.beam_expander_parts import build as build_expander
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.own_design import on_a_bench, own_lenses
 from raycrafter.core.own_design_adapter import judge
+from raycrafter.core.own_design_judged import relay_judged
 from raycrafter.core.perturbation import perturbed
 from raycrafter.core.quick_builds import errors_of
+from raycrafter.core.relay_request import RelayRequest, checked_relay
 from raycrafter.core.search_forms import EXPANDER, TUBE_LENS
 from raycrafter.core.source_forms import COLLIMATOR
 from raycrafter.core.state import Instrument, OpticalState
@@ -341,3 +350,35 @@ def test_a_collimator_of_ones_own_with_a_tunable_lens_stands_as_its_inputs_say()
     assert [each.name for each in result.bench.elements[1:]] == [each.name for each in built]
     assert [each.flipped for each in result.bench.elements[1:]] == [each.flipped for each in built]
     assert result.bench.elements[1].locked_to_next
+
+
+def test_a_relay_with_a_tunable_lens_in_its_scan_lens_is_set_between_its_halves():
+    """Its halves are counted in parts, and the gap that is set is that between two elements."""
+    bench = Bench(empty=True)
+    bench.set_field(0, diameter_mm=4.0, wavelength_nm=920.0)
+    bench.add_lens("AC254-050-B", 50.0)
+    bench.add_instrument("tunable_lens", 75.0)
+    bench.add_lens("AC508-200-B", 330.0)
+    request = checked_relay(
+        RelayRequest(
+            back_aperture_mm=16.0,
+            field_deg=3.0,
+            wavelengths_nm=(920.0,),
+            scan_focal_mm=(40.0, 60.0),
+            tube_focal_mm=(160.0, 240.0),
+        )
+    )
+    for asked in (request, replace(request, next_mirror="plain")):
+        design = relay_judged(own_lenses(bench.state()), asked)
+        assert design.scan_count == 2 and len(design.parts) == 3
+        relay_search._put_on_bench([design], asked)
+        for version in design.on_bench:
+            state = version.state
+            first = next(n for n, each in enumerate(state.elements) if each.assembly_id is not None)
+            assert state.elements[first + 1].assembly_id is not None
+            inside = state.elements[first + 1].z - state.elements[first].back_z
+            assert inside == pytest.approx(
+                design.state.elements[2].z - design.state.elements[1].back_z
+            )
+            if asked is request:
+                assert state.tolerances.compensator_gaps == [state.elements[first + 1].element_id]
