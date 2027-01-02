@@ -81,13 +81,15 @@ EXPLANATIONS = {
         ],
     ),
     "two_photon_images": (
-        "What the scan does to the image",
+        "Simulated 2-photon images",
         [
             "What a lower Strehl ratio costs depends on what you image. Here three invented samples are "
-            "imaged with the light of this design: <b>cell bodies</b> 30 µm across, <b>dendrites</b> "
+            "imaged with the light of this design: <b>cell bodies</b> 30 µm across, labelled "
+            "as with a calcium indicator (a bright rim round a dark nucleus), <b>dendrites</b> "
             "1 to 3 µm thick with spines, and <b>axons</b> of 0.5 to 1 µm.",
-            "Each <b>picture</b> is the same piece of sample at nine positions of the scan, on one "
-            "scale of brightness. Click it to see it larger.",
+            "Each <b>picture</b> is nine separate fields of view, one at each of nine positions of the "
+            "scan. They show different pieces of the same sample, chosen to be equally bright, on one "
+            "scale of brightness: the scan is what makes some dimmer and less sharp. Click it to see it larger.",
             "The <b>maps</b> give the mean brightness of the structures in the focal plane, for the same "
             "laser power, in % of the brightest position. Aberrations spread the light: a cell body "
             "is large enough to catch most of what is spread, an axon is not.",

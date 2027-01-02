@@ -243,7 +243,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
 - `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
-- `r.two_photon_images_report` (#649): the card "What the scan does to the image" (key `two_photon_images`): `images_html`,
+- `r.two_photon_images_report` (#649): the card "Simulated 2-photon images" (key `two_photon_images`): `images_html`,
   pictures (`picture_svg`, PNGs in an SVG), contour maps (`draw_brightness_map`; hover numbers `map_dict`, read by
   `assets/two_photon_images.js`) and the graph (`brightness_chart`: its lines are `charts.Series.silent`, not read out). `pending_html` while the live report waits for it.
 - Shown large: `#enlarged` (`report_page.ENLARGED`, in every page) and `assets/enlarged.js` (its one function takes the items, which to show, and options), used by `compare.js` and `two_photon_images.js`.

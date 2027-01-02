@@ -1,15 +1,16 @@
 """Invented samples for a two-photon microscope: cell bodies, dendrites with spines, axons (#649).
 
-``core.two_photon_images`` images them with the light of a design. Each sample is a block of evenly
-labelled structures, made from a fixed seed so that it is always the same one:
+``core.two_photon_images`` images them with the light of a design. Each sample is a block of labelled
+structures, made from a fixed seed so that it is always the same one:
 
-- ``CELLS``: filled spheres 30 um across, that do not touch;
+- ``CELLS``: cell bodies 30 um long and a little less wide, that do not touch. As with a calcium indicator
+  the label is in the cytoplasm: a bright rim round a dim nucleus. Some cells are brighter than others;
 - ``DENDRITES``: 1 to 3 um thick, thinner towards their ends, half of them branched, with spines 1 to 2 um
   long whose heads are 0.5 to 1 um wide, moderately dense;
 - ``AXONS``: sparse, 0.5 to 1 um thick, with swellings (boutons) every few um.
 
 They are laid down as shapes in um (``Shape``: a rod with round ends, or a ball), and only then
-written into voxels, whose size goes by the light. Each voxel holds how much of it is filled, 0 to 1.
+written into voxels, whose size goes by the light. Each voxel holds how much label is in it, 0 to 1.
 **A block repeats**: what leaves it on one side comes in on the other, so no structure is cut, and
 sums over it with Fourier transforms have no edges to go wrong at.
 
@@ -31,7 +32,12 @@ BLOCK_UNIT_UM = (
 )
 CELL_DIAMETER_UM = 30.0
 CELL_GAP_UM = 2.0  # at least, between two cells
-CELL_COUNT = 26  # in its block: a sixth of the volume
+CELL_COUNT = 26  # in its block: a seventh of the volume
+CELL_WIDTHS_UM = (25.0, 29.0)
+CELL_LABELS = (0.6, 1.0)  # how brightly cells are labelled, over the brightest
+NUCLEUS_SHARES = (0.62, 0.7)  # of the cell's width
+NUCLEUS_LABEL = 0.12  # over that of its cell
+NUCLEUS_OFF_CENTRE_UM = 1.5  # at most
 DENDRITE_COUNT, AXON_COUNT = 46, 24
 DENDRITE_DIAMETERS_UM, AXON_DIAMETERS_UM = (1.0, 3.0), (0.5, 1.0)
 DENDRITE_LENGTHS_UM, AXON_LENGTHS_UM = (80.0, 140.0), (110.0, 170.0)
@@ -49,12 +55,15 @@ PLANES_AT_ONCE, ROWS_AT_ONCE = 8, 32
 @dataclass(frozen=True)
 class Shape:
     """A rod with round ends, whose radius goes evenly from one end to the other (um; x, y, z).
-    With both ends at one place it is a ball."""
+    With both ends at one place it is a ball. ``label`` is how brightly it is labelled; one that
+    ``replaces`` takes the place of what is there, as a nucleus does in its cell."""
 
     start: tuple[float, float, float]
     end: tuple[float, float, float]
     start_radius: float
     end_radius: float
+    label: float = 1.0
+    replaces: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,9 +79,10 @@ class SampleKind:
     coarseness : int
         The side of its voxels over the finest: 2 for large structures, whose block is wider.
     picture_um : float
-        The side of the piece of it that is shown.
-    picture_at_um : tuple of float
-        The middle of that piece (x, y, z): one that is like the rest of the block.
+        The side of each piece of it that is shown.
+    pictures_at_um : tuple
+        The middles (x, y, z) of the nine pieces that are shown, row by row: different ones, each as bright
+        and as full as the block is on average, so that they can be compared.
     shapes : callable
         Makes its shapes, from a random generator.
     """
@@ -82,13 +92,14 @@ class SampleKind:
     depth_um: float
     coarseness: int
     picture_um: float
-    picture_at_um: tuple[float, float, float]
+    pictures_at_um: tuple[tuple[float, float, float], ...]
     shapes: Callable[[np.random.Generator, float, float], list[Shape]]
 
 
 @dataclass
 class Sample:
-    """A block of sample in voxels: ``filled`` (z, y, x), 0 to 1, which repeats in all three."""
+    """A block of sample in voxels: ``filled`` (z, y, x), the label in each, 0 to 1. It repeats in all
+    three."""
 
     filled: np.ndarray
     step_um: float  # across the light
@@ -96,12 +107,12 @@ class Sample:
 
     @property
     def share_filled(self) -> float:
-        """How much of the volume the structures take."""
+        """How much label there is, over a block that is full of it."""
         return float(self.filled.mean(dtype=float))
 
     def own_correlation(self, planes: np.ndarray | None = None) -> np.ndarray:
         """How full the sample is, on average, at each distance (z, y, x) from a point of its
-        structures: 1 at none, if all its voxels are empty or full, and ``share_filled`` far off.
+        structures (each by its label): 1 at none, if its voxels are empty or full, and ``share_filled`` far off.
         Index 0 is no distance, and negative ones count from the end.
 
         Any point of the structures counts, so the focal plane lies at every depth of the block in
@@ -187,7 +198,11 @@ def _fill_planes(
     where = np.ix_(
         *(each % size for each, size in zip((planes, rows, columns), sample.filled.shape))
     )
-    sample.filled[where] = np.maximum(sample.filled[where], share)
+    there = sample.filled[where]
+    if shape.replaces:
+        sample.filled[where] = there + share * (shape.label - there)
+    else:
+        sample.filled[where] = np.maximum(there, shape.label * share)
 
 
 # --------------------------------------------------------------------------- the shapes
@@ -200,7 +215,7 @@ def _spread(random: np.random.Generator, count: int, low: float, high: float) ->
 
 
 def _cells(random: np.random.Generator, width_um: float, depth_um: float) -> list[Shape]:
-    """Balls that keep apart, also across the sides of the block."""
+    """Cell bodies that keep apart, also across the sides of the block."""
     size = np.array([width_um, width_um, depth_um])
     centres: list[np.ndarray] = []
     while len(centres) < CELL_COUNT:
@@ -208,8 +223,25 @@ def _cells(random: np.random.Generator, width_um: float, depth_um: float) -> lis
         apart = [(centre - other + 0.5 * size) % size - 0.5 * size for other in centres]
         if all(np.linalg.norm(each) >= CELL_DIAMETER_UM + CELL_GAP_UM for each in apart):
             centres.append(centre)
-    radius = 0.5 * CELL_DIAMETER_UM
-    return [Shape(_place(each), _place(each), radius, radius) for each in centres]
+    shapes = []
+    for centre, width, label in zip(
+        centres,
+        _spread(random, CELL_COUNT, *CELL_WIDTHS_UM),
+        _spread(random, CELL_COUNT, *CELL_LABELS),
+    ):
+        half = 0.5 * (CELL_DIAMETER_UM - width) * _direction(random)
+        radius, nucleus = 0.5 * width, 0.5 * width * random.uniform(*NUCLEUS_SHARES)
+        shapes.append(Shape(_place(centre - half), _place(centre + half), radius, radius, label))
+        middle = centre + random.uniform(0.0, NUCLEUS_OFF_CENTRE_UM) * _direction(random)
+        ends = _place(middle - half), _place(middle + half)
+        shapes.append(Shape(*ends, nucleus, nucleus, NUCLEUS_LABEL * label, replaces=True))
+    return shapes
+
+
+def _direction(random: np.random.Generator) -> np.ndarray:
+    """A direction in space, any as likely as another."""
+    vector = random.normal(size=3)
+    return vector / np.linalg.norm(vector)
 
 
 def _course(
@@ -329,7 +361,24 @@ def _place(point: np.ndarray) -> tuple[float, float, float]:
     return x, y, z
 
 
-CELLS = SampleKind("Cell bodies", 192.0, 64.0, 2, 110.0, (168.0, 16.0, 58.0), _cells)
-DENDRITES = SampleKind("Dendrites with spines", 64.0, 96.0, 1, 40.0, (56.0, 44.0, 60.0), _dendrites)
-AXONS = SampleKind("Axons", 64.0, 96.0, 1, 40.0, (4.0, 20.0, 52.0), _axons)
+# Chosen from the blocks of ``SEED``: within 2 % of the block's mean brightness, in sharp and in blurred
+# light, about as full as it is, and overlapping little. ``test_two_photon_images`` checks them.
+CELL_PIECES = (
+    (99.0, 108.0, 22.8), (177.0, 27.0, 45.5), (180.0, 9.0, 19.9),
+    (87.0, 27.0, 39.8), (90.0, 9.0, 8.5), (138.0, 78.0, 59.7),
+    (33.0, 105.0, 39.8), (45.0, 75.0, 62.6), (171.0, 183.0, 0.0),
+)  # fmt: skip
+DENDRITE_PIECES = (
+    (24.0, 12.0, 91.0), (57.0, 3.0, 45.5), (36.0, 12.0, 14.2),
+    (54.0, 60.0, 28.4), (36.0, 0.0, 79.6), (24.0, 39.0, 5.7),
+    (30.0, 39.0, 34.1), (27.0, 18.0, 51.2), (36.0, 60.0, 62.6),
+)  # fmt: skip
+AXON_PIECES = (
+    (24.0, 63.0, 34.1), (51.0, 63.0, 51.2), (21.0, 21.0, 17.1),
+    (39.0, 24.0, 39.8), (24.0, 54.0, 25.6), (15.0, 30.0, 56.9),
+    (6.0, 45.0, 11.4), (57.0, 33.0, 28.4), (54.0, 18.0, 5.7),
+)  # fmt: skip
+CELLS = SampleKind("Cell bodies", 192.0, 64.0, 2, 110.0, CELL_PIECES, _cells)
+DENDRITES = SampleKind("Dendrites with spines", 64.0, 96.0, 1, 40.0, DENDRITE_PIECES, _dendrites)
+AXONS = SampleKind("Axons", 64.0, 96.0, 1, 40.0, AXON_PIECES, _axons)
 SAMPLES = (CELLS, DENDRITES, AXONS)

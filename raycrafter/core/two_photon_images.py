@@ -5,16 +5,17 @@ What a low Strehl ratio costs depends on what is imaged. ``compute_two_photon_im
 at the focus (``two_photon_light``) at 5 x 5 points of the scan and images three invented samples
 (``two_photon_samples``) with it: cell bodies, dendrites with spines, axons.
 
-**Brightness** is the mean two-photon signal over the structures in the focal plane, for the same
-laser power; what the structures above and below add is in it. With S(u) the squared intensity of the
-light at u from its brightest point, and f the sample (how full each point is), the image at r is the
-sum of S(u) f(r + u) over u, and its mean over the structures is the sum of S(u) C(u), where C is
-the mean of f at u from a point of the structures (``Sample.own_correlation``). C is worked out once for
-each sample, so a scan point costs one product and needs no image. Every depth of the sample is the
-focal plane in turn.
+**Brightness** is the mean two-photon signal over the structures in the focal plane, for the same laser
+power; what the structures above and below add is in it. With S(u) the squared intensity of the light at
+u from its brightest point, and f the sample (its label at each point), the image at r is the sum of
+S(u) f(r + u) over u, and its mean over the structures (each point by its label) is the sum of S(u)
+C(u), where C is the mean of f at u from a point of the structures (``Sample.own_correlation``). C is
+worked out once for each sample, so a scan point costs one product and needs no image. Every depth of
+the sample is the focal plane in turn.
 
-**The pictures** are of nine points of the scan: the sample folded with the spot, plane by plane. All
-nine are of the same piece of one focal plane.
+**The pictures** are of nine points of the scan: the sample folded with the spot, plane by plane. Each
+is of another piece of the block, at another depth, as nine fields of view of one tissue would be. The
+pieces are chosen to be alike in brightness and in how full they are (``SampleKind.pictures_at_um``).
 
 **Each point is at its own best focus**, the brightest point of its light, whatever is set for field
 curvature: a thick sample has something in focus at every depth.
@@ -254,26 +255,23 @@ def _folded(values: np.ndarray, size: int) -> np.ndarray:
 
 class PreparedSample:
     """A sample ready to be looked at with any spot that reaches no further than ``reach_planes``
-    along the light: its correlation with its own structures, and the planes round the one that is
-    shown."""
+    along the light: its correlation with its own structures, and its planes."""
 
-    def __init__(
-        self, sample: Sample, coarseness: int, shown_plane: int, reach_planes: int
-    ) -> None:
+    def __init__(self, sample: Sample, coarseness: int, reach_planes: int) -> None:
         self.coarseness = coarseness
         deep, _rows, self.size = sample.filled.shape
         self.mean = sample.share_filled
         self.reach = min(reach_planes, deep // 2)
-        # Only the planes that are used are kept: index 0 is ``-self.reach``
+        # Only the distances that are used are kept: index 0 is ``-self.reach``
         near = np.arange(-self.reach, self.reach + 1)
         self.correlation = over_all_turns(sample.own_correlation(near % deep))
-        self.plane_waves = fft.rfft2(sample.filled[(shown_plane + near) % deep])
+        self.plane_waves = fft.rfft2(sample.filled)
 
     def look(
-        self, spot: SpotVolume, planes: Sequence[SpotPlane], with_image: bool
+        self, spot: SpotVolume, planes: Sequence[SpotPlane], shown_plane: int | None = None
     ) -> tuple[float, np.ndarray | None]:
-        """The brightness of the structures under a spot and, if asked for, the image of the shown
-        plane of the whole block. Light further off than half the block's depth meets the mean."""
+        """The brightness of the structures under a spot and, if asked for, the image of a
+        plane of the whole block (``shown_plane``). Light further off than half the block's depth meets the mean."""
         near = [plane for plane in planes if abs(plane.depth_index) <= self.reach]
         far = [plane for plane in planes if abs(plane.depth_index) > self.reach]
         in_mean = self.mean * (spot.beyond + sum(float(plane.values.sum()) for plane in far))
@@ -282,11 +280,11 @@ class PreparedSample:
         for plane in near:
             values = plane.values if self.coarseness == 1 else _halved(plane.values)
             folded = _folded(values, self.size)
-            place = self.reach + plane.depth_index
-            brightness += float(np.sum(folded * self.correlation[place]))
-            if with_image:
-                waves += self.plane_waves[place] * fft.rfft2(folded).conj()
-        if not with_image:
+            brightness += float(np.sum(folded * self.correlation[self.reach + plane.depth_index]))
+            if shown_plane is not None:
+                meets = (shown_plane + plane.depth_index) % len(self.plane_waves)
+                waves += self.plane_waves[meets] * fft.rfft2(folded).conj()
+        if shown_plane is None:
             return brightness, None
         return brightness, fft.irfft2(waves, s=(self.size, self.size)) + in_mean
 
@@ -400,8 +398,7 @@ def compute_two_photon_images(
         if should_stop():
             raise TwoPhotonStopped
         sample = make_sample(kind, *steps, seed)
-        shown = round(kind.picture_at_um[2] / steps[1])
-        samples.append(PreparedSample(sample, kind.coarseness, shown, round(reach_um / steps[1])))
+        samples.append(PreparedSample(sample, kind.coarseness, round(reach_um / steps[1])))
     _look_everywhere(result, spots, kinds, samples, steps)
     return result
 
@@ -429,11 +426,18 @@ def _look_everywhere(
         planes = list(spot.planes())
         perfect_peak = _brightest_point(light.without_aberrations())[1]
         strehl[place], through[place] = spot.peak / perfect_peak, light.power
-        with_image = row in shown and column in shown
+        picture = None
+        if row in shown and column in shown:
+            picture = shown.index(row), shown.index(column)
         for which, (kind, sample) in enumerate(zip(kinds, samples)):
-            signal[(which, *place)], image = sample.look(spot, planes, with_image)
+            if picture is None:
+                signal[(which, *place)], _none = sample.look(spot, planes)
+                continue
+            middle = kind.pictures_at_um[picture[0] * len(shown) + picture[1]]
+            plane = round(middle[2] / steps[1])
+            signal[(which, *place)], image = sample.look(spot, planes, plane)
             if image is not None:
-                images[which][shown.index(row), shown.index(column)] = _piece(image, kind)
+                images[which][picture] = _piece(image, kind, middle)
     result.strehl, result.light_through = strehl, through
     result.brightness = _over_brightest(signal)
     result.brightness_uncut = _over_brightest(signal / through**2)
@@ -445,14 +449,16 @@ def _over_brightest(signal: np.ndarray) -> np.ndarray:
     return signal / np.nanmax(signal, axis=(1, 2), keepdims=True)
 
 
-def _piece(image: np.ndarray, kind: SampleKind) -> np.ndarray:
-    """The piece of a block's image that is shown."""
+def _piece(
+    image: np.ndarray, kind: SampleKind, middle_um: tuple[float, float, float]
+) -> np.ndarray:
+    """The piece of a block's image round a place that is shown."""
     size = image.shape[0]
     step_um = kind.width_um / size
     count = round(kind.picture_um / step_um)
     rows, columns = (
         (round(middle / step_um) - count // 2 + np.arange(count)) % size
-        for middle in (kind.picture_at_um[1], kind.picture_at_um[0])
+        for middle in (middle_um[1], middle_um[0])
     )
     return image[np.ix_(rows, columns)]
 

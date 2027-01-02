@@ -370,7 +370,7 @@ body :focus-visible { outline: 2px solid var(--accent) !important; outline-offse
 #enlarged .enlarged-hint { position: absolute; right: 18px; bottom: 8px; font-size: 13px;
   color: var(--muted); }
 @media print { #enlarged { display: none; } }
-/* What the scan does to a two-photon image (two_photon_images_report.py): three columns, a picture over its map. */
+/* Simulated 2-photon images (two_photon_images_report.py): three columns, a picture over its map. */
 .scan-images { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 22px; }
 .scan-image { margin: 0; min-width: 0; }
 .scan-image figcaption { text-align: center; font-size: 14px; font-weight: 620; margin-bottom: 6px; }

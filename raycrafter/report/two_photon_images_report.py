@@ -1,4 +1,4 @@
-"""The report's card "What the scan does to the image" (``core.two_photon_images``, #649).
+"""The report's card "Simulated 2-photon images" (``core.two_photon_images``, #649).
 
 Three columns, one for each simulated sample: its picture at nine points of the scan, and under it a
 contour map of its brightness; then one graph, of brightness against the Strehl ratio. A click on a
@@ -39,13 +39,13 @@ from raycrafter.report.charts import MARKERS, Chart, Series, chart_html
 from raycrafter.report.viewer_3d import json_for_script
 
 CARD_KEY = "two_photon_images"
-TITLE = "What the scan does to the image"
+TITLE = "Simulated 2-photon images"
 SUBTITLE = (
     "Simulated samples, {wavelength:g} nm, the same laser power everywhere &middot; each scan position "
     "at its own best focus, so field curvature and tilt do not count"
 )
 LEFT_OUT_NOTE = (
-    "The samples are invented, and evenly labelled. Not counted: scattering and absorption in the tissue, "
+    "The samples are invented. Not counted: scattering and absorption in the tissue, "
     "noise, bleaching, saturation, and light lost on the way to the detector."
 )
 POWER_NOTE = (
@@ -59,7 +59,7 @@ OTHER_ABERRATIONS_NOTE = (
 )
 WAITING_TEXT = "Working it out… This takes some 15 seconds; the rest of the page is ready."
 # A picture, in the units of its drawing
-PATCH, GUTTER = 200, 4
+PATCH, GUTTER = 200, 12  # the page shows through the gutters: these are separate fields of view
 SCALE_BARS_UM = (5.0, 10.0, 20.0, 50.0)
 LONGEST_BAR_SHARE = 0.3  # of a patch's side
 NO_SPOT_TEXT = "no spot here"
@@ -160,8 +160,7 @@ def picture_svg(result: TwoPhotonImages, which: int) -> str:
     parts.append(_scale_bar(result.picture_um[which], wide, high))
     title = html.escape(f"{result.sample_names[which]} at nine positions of the scan")
     return (
-        f'<svg viewBox="0 0 {wide} {high}" role="img" aria-label="{title}">'
-        f'<rect width="{wide}" height="{high}" fill="#777"/>{"".join(parts)}</svg>'
+        f'<svg viewBox="0 0 {wide} {high}" role="img" aria-label="{title}">{"".join(parts)}</svg>'
     )
 
 

@@ -897,3 +897,7 @@ D: an unmarked objective of real lenses is known by the liquid it focuses into (
 D: a lens swap's builds are judged on one flat plane, as its spots are. N: whether a swap on a scanning bench should leave curvature out altogether is open.
 D: a part in one housing can be centred in "What to make adjustable", by its body's key.
 X: reading an older file's `tilt_deg` as the mirrors' angle: a file of today with the default angle looks the same. It is in the changelog.
+
+### 270102 Simulated 2-photon images: nine different fields of view, and cells with nuclei (#649)
+D: Rob asked for the title, for pictures that differ slightly, for gaps in the page's colour, and for cells as they look under two photons. W: nine copies of one piece looked odd.
+D: the pieces are picked by a search over the block (`CELL_PIECES` and the like), not at random: brightness must differ by the scan alone. A dim nucleus makes cells lose more than the filled balls did.

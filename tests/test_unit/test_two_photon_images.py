@@ -29,6 +29,7 @@ from raycrafter.core.two_photon_samples import (
     CELL_DIAMETER_UM,
     CELLS,
     DENDRITES,
+    NUCLEUS_LABEL,
     SAMPLES,
     Sample,
     SampleKind,
@@ -97,8 +98,8 @@ def brightness_of(filled: np.ndarray, lights: list) -> np.ndarray:
     found = []
     for light in lights:
         spot = SpotVolume(light, step_um, depth_step_um)
-        sample = PreparedSample(Sample(filled, step_um, depth_step_um), 1, 0, 10**6)
-        found.append(sample.look(spot, list(spot.planes()), with_image=False)[0])
+        sample = PreparedSample(Sample(filled, step_um, depth_step_um), 1, 10**6)
+        found.append(sample.look(spot, list(spot.planes()))[0])
     return np.array(found) / found[0]
 
 
@@ -129,7 +130,8 @@ def test_large_structures_lose_least_and_a_bead_loses_most():
 
 
 def test_a_perfect_design_is_as_bright_everywhere():
-    images = compute_two_photon_images(scan_bench(ideal=True))
+    same_piece = [replace(kind, pictures_at_um=kind.pictures_at_um[:1] * 9) for kind in SAMPLES]
+    images = compute_two_photon_images(scan_bench(ideal=True), same_piece)
     assert images.brightness.min() > 0.975 and images.strehl.min() > 0.999
     for pictures in images.pictures:
         np.testing.assert_allclose(pictures[0, 0], pictures[1, 1], atol=0.03)
@@ -149,7 +151,7 @@ def test_light_cut_off_dims_a_perfect_design_as_its_square():
 def test_the_mean_over_the_structures_of_the_images_is_the_brightness():
     """Exactly so over every plane of a block: the picture and the map are of one sum."""
     light = lights_along_x(scan_bench())[2]
-    kind = SampleKind("", 16.0, 16.0, 2, 16.0, (8.0, 8.0, 8.0), lambda *_: [])
+    kind = SampleKind("", 16.0, 16.0, 2, 16.0, ((8.0, 8.0, 8.0),) * 9, lambda *_: [])
     step_um, depth_step_um = steps_um([light])
     sample = make_sample(kind, step_um, depth_step_um)
     random = np.random.default_rng(0)
@@ -157,32 +159,51 @@ def test_the_mean_over_the_structures_of_the_images_is_the_brightness():
     spot = SpotVolume(light, step_um, depth_step_um)
     planes, total = list(spot.planes()), 0.0
     for plane, filled in enumerate(sample.filled):
-        prepared = PreparedSample(sample, 2, plane, 10**6)
+        prepared = PreparedSample(sample, 2, 10**6)
         prepared.correlation = sample.own_correlation()[
             np.arange(-prepared.reach, prepared.reach + 1) % len(sample.filled)
         ]  # as the block lies, not turned
-        brightness, image = prepared.look(spot, planes, with_image=True)
+        brightness, image = prepared.look(spot, planes, plane)
         total += float(np.sum(image * filled))
     assert total / sample.filled.sum() == pytest.approx(brightness, rel=1e-5)
 
 
-def test_the_pictures_agree_with_the_map():
-    """The mean over the structures of the piece shown, at the edges over the middle."""
-    images, lights = real_images(), lights_along_x(scan_bench())
-    steps = steps_um(lights)
-    for which, kind in enumerate(SAMPLES):
-        sample = make_sample(kind, *steps)
-        plane = sample.filled[round(kind.picture_at_um[2] / steps[1])]
-        size = images.pictures[which].shape[-1]
+def structures_shown(kind: SampleKind, steps: tuple[float, float], size: int) -> np.ndarray:
+    """What is in the nine pieces of a sample that are shown, ``size`` voxels wide (3, 3, y, x)."""
+    sample = make_sample(kind, *steps)
+    pieces = []
+    for x, y, z in kind.pictures_at_um:
+        plane = sample.filled[round(z / steps[1]) % len(sample.filled)]
         rows, columns = (
             (round(middle / sample.step_um) - size // 2 + np.arange(size)) % len(plane)
-            for middle in (kind.picture_at_um[1], kind.picture_at_um[0])
+            for middle in (y, x)
         )
-        structures = plane[np.ix_(rows, columns)]
-        seen = np.sum(images.pictures[which] * structures, axis=(2, 3))
+        pieces.append(plane[np.ix_(rows, columns)])
+    return np.array(pieces).reshape(3, 3, size, size)
+
+
+def test_the_pictures_agree_with_the_map():
+    """The mean over the structures of the pieces shown, at the edges over the middle, although each
+    is another piece."""
+    images, lights = real_images(), lights_along_x(scan_bench())
+    for which, kind in enumerate(SAMPLES):
+        pictures = images.pictures[which]
+        structures = structures_shown(kind, steps_um(lights), pictures.shape[-1])
+        seen = np.sum(pictures * structures, axis=(2, 3)) / structures.sum(axis=(2, 3))
         seen = seen / seen[1, 1]
         expected = images.brightness[which][::2, ::2] / images.brightness[which][MIDDLE, MIDDLE]
         np.testing.assert_allclose(seen, expected, atol=0.05)
+
+
+@pytest.mark.parametrize("kind", SAMPLES, ids=lambda kind: kind.name)
+def test_the_pieces_shown_are_alike_but_not_the_same(kind):
+    pieces = structures_shown(kind, (0.25, 1.0), round(kind.picture_um / 0.25 / kind.coarseness))
+    # How much a plane holds of thin structures changes within 1 um, and so with the voxels
+    full = pieces.mean(axis=(2, 3))
+    assert full.max() < 3.0 * full.min()
+    flat = pieces.reshape(9, -1)
+    likeness = np.corrcoef(flat) - np.eye(9)
+    assert likeness.max() < 0.5
 
 
 def test_going_deeper_changes_nothing(monkeypatch):
@@ -242,12 +263,27 @@ def test_a_block_fills_whole_voxels_and_is_the_same_each_time(kind):
     np.testing.assert_array_equal(sample.filled, again.filled)
 
 
-def test_the_cells_have_their_volume_and_keep_apart():
+def test_a_cell_is_a_bright_rim_round_a_dim_nucleus():
     sample = make_sample(CELLS, 0.5, 1.0)
     shapes = CELLS.shapes(np.random.default_rng(649), CELLS.width_um, CELLS.depth_um)
-    volume = len(shapes) * np.pi / 6.0 * CELL_DIAMETER_UM**3
-    block = CELLS.width_um**2 * CELLS.depth_um
-    assert sample.share_filled == pytest.approx(volume / block, rel=0.01)
+    bodies, nuclei = shapes[::2], shapes[1::2]
+    assert len(bodies) == len(nuclei) and all(each.replaces for each in nuclei)
+    for body, nucleus in zip(bodies, nuclei):
+        ends = np.array(body.start), np.array(body.end)
+        assert np.linalg.norm(ends[1] - ends[0]) + 2.0 * body.start_radius == pytest.approx(
+            CELL_DIAMETER_UM
+        )
+        x, y, z = 0.5 * (np.array(nucleus.start) + np.array(nucleus.end))
+        deep, rows, columns = sample.filled.shape
+        row = sample.filled[
+            round(z / sample.depth_step_um) % deep, round(y / sample.step_um) % rows
+        ]
+        middle = round(x / sample.step_um)
+        assert row[middle % columns] == pytest.approx(NUCLEUS_LABEL * body.label, abs=0.01)
+        way = (middle + np.arange(round(18.0 / sample.step_um))) % columns
+        assert row[way].max() == pytest.approx(body.label, abs=0.02)  # the rim
+    labels = [body.label for body in bodies]
+    assert min(labels) < 0.65 and max(labels) > 0.95
 
 
 def test_the_structures_have_the_sizes_the_report_gives():

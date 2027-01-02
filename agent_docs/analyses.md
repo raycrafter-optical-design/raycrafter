@@ -129,8 +129,8 @@ choose, as Zemax's plot, else -1 to 1) and
   Planes beyond half the deepest block are only summed (`SpotVolume.keep_um`), and a focus over `LONGEST_SPOT_UM` has no images: a bare scan lens's is mm long, which took minutes.
   `c.two_photon_samples`: `CELLS`, `DENDRITES`, `AXONS` (`SampleKind`) as `Shape`s in um, written into voxels by
   `make_sample`. A block repeats (no wrap-round error in the FFTs); its sides are multiples of `BLOCK_UNIT_UM`.
-  `picture_at_um` was picked by hand for pictures like the whole block: pick anew if the seed, a count or a shape changes
-  (`test_the_pictures_agree_with_the_map`). Tests: `test_two_photon_images`.
+  `pictures_at_um`: nine different pieces, each within 2 % of the block's mean brightness in sharp and in blurred light: pick
+  anew if the seed, a count or a shape changes (`test_the_pictures_agree_with_the_map`). Cells: a dim nucleus (`Shape.replaces`) in a bright rim. Tests: `test_two_photon_images`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
   `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the

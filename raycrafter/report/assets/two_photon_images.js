@@ -1,4 +1,4 @@
-// The card "What the scan does to the image" (see raycrafter/report/two_photon_images_report.py): a click
+// The card "Simulated 2-photon images" (see raycrafter/report/two_photon_images_report.py): a click
 // on a picture shows it large (enlarged.js), and the maps of the brightness are read out under the pointer.
 (() => {
   const say = (tip, head, lines) => {
