@@ -22,6 +22,7 @@ from raycrafter.core.search_forms import EXPANDER
 from raycrafter.core.state import OpticalState
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
 from raycrafter.report.comparison_metrics import SearchFigures
+from raycrafter.report.page_server import with_file_save_button
 
 Progress = Callable[[float, str], None]
 UNNAMED = "Your design"
@@ -48,7 +49,7 @@ def light_report(
         [ComparedDesign(title or UNNAMED, "", design.state)], "", scene, notes
     )
     builds = design.builds
-    return page, {
+    return with_file_save_button(page), {
         "judged_by": "light on the detector",
         "errors": asdict(errors),
         "detector_moves": moves,
@@ -113,7 +114,7 @@ def parallel_report(state: OpticalState, title: str, progress: Progress) -> tupl
     page = build_comparison_html(
         [ComparedDesign(title or UNNAMED, "", state, figures, judged)], "", scene, notes
     )
-    return page, {
+    return with_file_save_button(page), {
         "judged_by": "how parallel the light leaves, on the axis",
         "design_strehl": built.design_strehl,
         "median_strehl": built.median_strehl,

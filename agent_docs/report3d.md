@@ -322,6 +322,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`). Its Save button (`assets/save_copy.js`) fetches `copy`, the page as built, on
   load, so that it still works once the server has ended. Tests `test_page_server`.
+  `with_file_save_button`: the Save button of a tolerance report (both kinds), a page opened from
+  a file, which may not fetch itself: `assets/save_file.js` copies the document before the other
+  scripts change it and adds their elements on Save; no button while the report is filling in.
 - `r.viewer_3d`: embeds the scene, the viewer and three.js in the page, each gzip + base64 in a
   `<script type="text/plain" data-packed=NAME>` (`pack`/`unpack`); `assets/viewer3d_boot.js` unpacks them with
   `DecompressionStream`, gives the modules blob URLs (it rewrites their `from 'three'`), sets

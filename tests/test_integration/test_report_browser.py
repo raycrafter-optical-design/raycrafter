@@ -11,6 +11,7 @@ from raycrafter.core.examples import parabolic_scan_engine, parabolic_scan_engin
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.report import build_report_html
+from raycrafter.report.tolerance_data import read_data
 from raycrafter.report.tolerance_report import build_tolerance_report
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
@@ -591,3 +592,35 @@ def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
     assert [url for url in requests if url.startswith("http")] == []
     assert "revision?after" not in saved.read_text(encoding="utf-8")
     offline.close()
+
+
+def test_the_tolerance_reports_save_button_saves_a_working_copy(browser, tmp_path):
+    state = doublet_pair_state()
+    set_tolerances(state, monte_carlo_builds=20)
+    result = run_tolerance_analysis(state)
+    path = tmp_path / "tolerance.html"
+    path.write_text(build_tolerance_report(result, "doublets", state), encoding="utf-8")
+    page = browser.new_page(accept_downloads=True)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    assert download.value.suggested_filename.startswith("Tolerance_report_doublets_")
+    saved = tmp_path / "saved.html"
+    download.value.save_as(saved)
+    assert read_data(saved.read_text(encoding="utf-8")) == read_data(
+        path.read_text(encoding="utf-8")
+    )
+
+    # The copy draws the same charts, once, and can be saved again.
+    charts = page.locator(".chart svg").count()
+    page.goto(saved.as_uri())
+    assert page.locator(".chart svg").count() == charts
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    again = tmp_path / "again.html"
+    download.value.save_as(again)
+    assert again.read_text(encoding="utf-8") == saved.read_text(encoding="utf-8")
+    assert errors == []
+    page.close()

@@ -50,6 +50,7 @@ from raycrafter.report import (
     tolerance_figures,
 )
 from raycrafter.report.figures import figure_to_inline_svg
+from raycrafter.report.page_server import with_file_save_button
 from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
@@ -236,7 +237,7 @@ def build_tolerance_report(
         sections=report_sections.TOLERANCE_SECTIONS,
         cards_of_section=report_sections.TOLERANCE_CARDS_OF_SECTION,
     )
-    return report_page.page_html(
+    page = report_page.page_html(
         title=f"Tolerance report: {design_name}",
         header=header,
         notes=tolerance_checked.not_checked_html(result.checked_parts) + live_banner_html(result),
@@ -251,6 +252,7 @@ def build_tolerance_report(
         footer="Click the ? beside any card to see what it shows. Esc closes the note. "
         "Keys: j and k between sections, / to jump to a card.",
     )
+    return with_file_save_button(page)
 
 
 def _shown_names(parts: list[dict]) -> list[str]:
