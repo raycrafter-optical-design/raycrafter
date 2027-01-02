@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_SCANNER
+from raycrafter.core.focal_bow import bow_words
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.scan_lens_request import (
     MOST_LENSES,
@@ -22,7 +23,9 @@ from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_o
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
     FOCAL_WITHIN,
+    LARGEST_BOW,
     fill_words,
+    largest_bow_of,
     must_be_flat,
     profile_of,
     scan_lens_form,
@@ -108,6 +111,7 @@ def request_of(values: Values) -> ScanLensRequest:
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
         flat_field=must_be_flat(values),
+        largest_bow_um=largest_bow_of(values),
         scanner=values["scanner"] or None,
         mirror_width_mm=mirror_width_of(values),
         least_mirror_room_mm=values["to_lens_mm"],
@@ -193,6 +197,9 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
     if scan.curvature_mm is not None:
         words = f"middle to edge; the light is sharp over \u00b1{scan.depth_of_focus_mm:.2f} mm"
         facts.append(Fact("Focus shifts by", f"{scan.curvature_mm:.2f} mm", words))
+    if design.bow_um is not None:
+        bow_mm = f"{design.measures.bow_mm:.2f} mm"
+        facts.append(Fact("Focal plane bows by", bow_mm, bow_words(design.bow_um)))
     return facts + spot_facts(design, len(request.wavelengths_nm) > 1)
 
 
@@ -233,4 +240,7 @@ def _why_nothing(
         "Every design with this focal length loses light at the rim of a lens, or is not "
         "telecentric enough."
     )
+    if request.largest_bow_um is not None:
+        why = f"{why[:-1]}, or its focal plane is more curved than allowed."
+        more_lenses.insert(0, (LARGEST_BOW, "Allow a larger bow."))
     return why, for_width + more_lenses

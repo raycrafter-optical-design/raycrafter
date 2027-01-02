@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
+from raycrafter.core.focal_bow import TOO_CURVED, is_over, parallel_at_sample_um
 from raycrafter.core.found_on_bench import (
     in_one_colour,
     objective_for,
@@ -202,6 +203,14 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
             None if largest is None else gdd_of_lenses(lenses.oriented, request.pulse_wavelength_nm)
         ),
         largest_gdd_fs2=np.inf if largest is None else largest,
+        largest_bow_per_mm=(
+            np.inf
+            if request.largest_bow_um is None
+            else request.largest_bow_um
+            / parallel_at_sample_um(
+                1.0, request.objective_focal_mm, request.next_mirror is not None
+            )
+        ),
     )
 
 
@@ -318,6 +327,8 @@ def _why_not(design: RelayDesign, request: RelayRequest) -> str:
         return "two lenses come too close"
     if not 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
         return f"the beam wanders too far on {request.arrives_at}"
+    if is_over(design.bow_um_with(request.objective_focal_mm), request.largest_bow_um):
+        return TOO_CURVED
     return why_over_limits(design.space_and_pulse, request)
 
 

@@ -104,6 +104,9 @@ class PsfResult:
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     far_field: FarField | None = None  # of light that leaves parallel; None if it has an image
+    # At the point's own best focus, where field curvature and tilt are not counted (#646); else
+    # NaN. The picture stays that of the image plane.
+    strehl_refocused: float = float("nan")
 
 
 @dataclass
@@ -219,6 +222,8 @@ def compute_psf(
     )
     result.strehl, peak_mm = wave.strehl()
     result.peak_um = (peak_mm[0] * 1000.0, peak_mm[1] * 1000.0)
+    if ignores_field_curvature(state):
+        result.strehl_refocused = float(at_own_focus([wave]).strehl[0])
     if not with_picture:
         return result
     half_width_mm = max(

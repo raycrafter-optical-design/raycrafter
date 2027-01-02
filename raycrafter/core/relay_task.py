@@ -39,7 +39,7 @@ from raycrafter.core.lens_search import NOT_ALLOWED
 from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.mounting_loss import mounting_loss_waves
 from raycrafter.core.oriented_lenses import OrientedLenses
-from raycrafter.core.scan_lens_task import even_focus, even_merit
+from raycrafter.core.scan_lens_task import even_focus, even_merit, light_for_bow, over_bow_waves
 from raycrafter.core.search_limits import reach_behind, reach_in_front
 
 WAVES_PER_PERCENT_WANDER = 0.05  # added to the merit for each per cent of wander over the limit
@@ -207,6 +207,8 @@ class RelayTask:
     gdd_fs2 : ndarray or None
         Of each lens, where there is a limit.
     largest_gdd_fs2 : float
+    largest_bow_per_mm : float
+        How much the curvature of the wavefronts at the back aperture may differ over the scan.
     """
 
     lenses: OrientedLenses
@@ -225,6 +227,7 @@ class RelayTask:
     mount: MountPreset = DEFAULT_MOUNT
     gdd_fs2: np.ndarray | None = None
     largest_gdd_fs2: float = np.inf
+    largest_bow_per_mm: float = np.inf
 
     @property
     def tube_light(self) -> Light:
@@ -366,7 +369,7 @@ class RelayTask:
         merit : ndarray [n]
         """
         parts, planes, wanders = [], [], []
-        light = self.light
+        light = light_for_bow(self.light, self.largest_bow_per_mm)
         reach = reach_behind(self.lenses, combination[:, -1])
         for start in range(0, len(combination), CHUNK):
             part = slice(start, start + CHUNK)
@@ -402,7 +405,8 @@ class RelayTask:
                 )
             )
         )
-        even_focus(joined, light.own_focus, light.flat_field)
+        bow_cost = over_bow_waves(joined, light, self.largest_bow_per_mm)
+        even_focus(joined, self.light.own_focus, self.light.flat_field)
         wander = np.concatenate(wanders)
         merit = even_merit(joined.rms_waves)
         if self.mounting_loss_weight:
@@ -411,7 +415,7 @@ class RelayTask:
             )
             merit = np.hypot(merit, self.mounting_loss_weight * loss)
         over = np.where(np.isfinite(wander), 100.0 * (wander - self.wander_limit), 100.0)
-        merit = merit + WAVES_PER_PERCENT_WANDER * np.maximum(0.0, over)
+        merit = merit + WAVES_PER_PERCENT_WANDER * np.maximum(0.0, over) + bow_cost
         merit = np.where(joined.rim_use > 1.0, NOT_ALLOWED + np.minimum(merit, NOT_ALLOWED), merit)
         return joined, np.concatenate(planes), wander, merit
 

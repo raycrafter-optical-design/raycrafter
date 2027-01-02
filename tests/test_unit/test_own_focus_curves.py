@@ -10,7 +10,8 @@ from raycrafter import Bench
 from raycrafter.core.examples import two_photon_cousa
 from raycrafter.core.focal_bow import LARGE_BOW_UM, focal_sheet
 from raycrafter.core.model import OpticalModel
-from raycrafter.report.comparison_metrics import STREHL, design_metrics, judged_alike
+from raycrafter.core.plot_geometry import psf_text
+from raycrafter.report.comparison_metrics import BOW, STREHL, design_metrics, judged_alike
 
 
 def curved_singlet(ignore: bool | None = None) -> OpticalModel:
@@ -123,3 +124,26 @@ def test_designs_compared_are_all_judged_one_way():
     first, second = (design_metrics(state) for state in alike)
     assert first[STREHL] == pytest.approx(second[STREHL])
     assert first[STREHL] > design_metrics(flat)[STREHL]
+
+
+def test_the_psf_says_what_it_would_be_refocused():
+    """Its picture and its Strehl ratio stay those of the image plane."""
+    flat, own = curved_singlet(), curved_singlet(True)
+    for model in (flat, own):
+        model.select_field(1)
+    plain, refocused = flat.compute_psf(), own.compute_psf()
+    assert refocused.strehl == pytest.approx(plain.strehl)
+    assert "refocused" not in psf_text(plain)
+    assert f"({refocused.strehl_refocused:.3f} refocused)" in psf_text(refocused)
+    swept = own.compute_wavefront_vs_field(points=2).strehl[0, -1]
+    assert refocused.strehl_refocused == pytest.approx(swept, abs=0.01)
+
+
+def test_the_comparison_gives_the_bow_where_it_is_not_counted():
+    model = OpticalModel(empty=True)
+    model.state = two_photon_cousa()
+    model.set_ignore_field_curvature(True)
+    sheet = model.compute_scan_map().sheet or model.compute_wavefront_vs_field().sheet
+    assert design_metrics(model.state)[BOW] == pytest.approx(sheet.at_sample_um)
+    model.set_ignore_field_curvature(False)
+    assert BOW not in design_metrics(model.state)

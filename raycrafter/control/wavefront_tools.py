@@ -60,7 +60,9 @@ class WavefrontTools:
         can be, estimated from the rays, and strehl is 0 if that is at most 0.01 ("about 0"),
         else null. rms_wavefront_waves
         the wavefront error with mean and tilt removed, and peak_um where the peak is from
-        the chief ray. See get_plot("psf") for the picture. note says why there is none. notes
+        the chief ray. strehl_at_own_focus is the ratio at the field's own best focus, where the
+        design is judged so (set_ignore_field_curvature), else null. See get_plot("psf") for the
+        picture. note says why there is none. notes
         name a part whose edge cuts the light far from the pupil: the PSF leaves out the
         diffraction there, and they say about how far off the Strehl ratio can be.
 
@@ -81,6 +83,7 @@ class WavefrontTools:
             "wavelength_nm": result.wavelength_nm,
             "strehl": _number(result.strehl),
             "strehl_bound": _number(result.strehl_bound),
+            "strehl_at_own_focus": _number(result.strehl_refocused),
             "rms_wavefront_waves": _number(result.rms_wavefront_waves),
             "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),

@@ -66,6 +66,7 @@ class TubeLensMethods:
         as_built_builds: int = 60,
         adjustments: bool = True,
         build_errors: Mapping[str, float] | None = None,
+        flat_field: bool = True,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -134,6 +135,9 @@ class TubeLensMethods:
         adjustments : bool
             False to skip looking for compensators in each design (some 5 s each). It needs
             ``as_built``.
+        flat_field : bool
+            True (a camera): the whole field is judged on one flat plane. False (scanning in thick
+            tissue): each angle in its own focus, so that field curvature is not blur.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -211,6 +215,7 @@ class TubeLensMethods:
             as_built_builds=as_built_builds,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, OBJECTIVE_LIMITS),
+            flat_field=flat_field,
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

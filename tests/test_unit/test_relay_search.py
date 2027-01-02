@@ -171,6 +171,21 @@ def test_the_fast_numbers_are_raycrafters_own(task_and_lenses, result):
     assert wander[0] == pytest.approx(design.relay.wander_share, abs=0.003)
 
 
+def test_the_search_sees_the_bow_that_raycrafter_measures(task_and_lenses, result):
+    """A limit just above the bow of a design costs it nothing, one of half costs it a wave (#646)."""
+    task, lenses = task_and_lenses
+    design = result.designs[0]
+    combination = _combination_of(design, task, lenses)
+    where = (combination, np.array([design.gaps_mm]), np.array([design.pupil_distance_mm]))
+    bow = design.relay.bow_per_mm
+
+    def merit(limit):
+        return float(replace(task, largest_bow_per_mm=limit).trace_at(*where)[3][0])
+
+    assert merit(1.05 * bow) == pytest.approx(merit(np.inf), abs=2e-3)
+    assert merit(0.5 * bow) - merit(np.inf) == pytest.approx(1.0, rel=0.1)
+
+
 @pytest.mark.parametrize(("beam_mm", "fills"), [(2.0, 0.5), (5.2, 1.3)])
 def test_a_beam_that_does_not_fit_the_back_aperture(result, beam_mm, fills):
     """The limit on wander is a share of the back aperture and not of the beam, and a beam that

@@ -56,7 +56,14 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE, fill_words, must_be_flat, profile_of
+from raycrafter.core.search_forms import (
+    LARGEST_BOW,
+    PULSE,
+    fill_words,
+    largest_bow_of,
+    must_be_flat,
+    profile_of,
+)
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -184,6 +191,7 @@ def request_of(values: Values) -> RelayRequest:
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,
         objective_focal_mm=objective_focal_mm(values) if by_objective(values) else None,
         flat_field=must_be_flat(values),
+        largest_bow_um=largest_bow_of(values),
         scanner=values["scanner"] or None,
         mirror_width_mm=mirror_width_of(values),
         field_deg=angle_at_mirror_deg(values),
@@ -556,6 +564,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         facts.append(
             Fact("Focus shifts by", depths, "middle to edge of the scan; within 1 is sharp")
         )
+    if design.bow_um is not None:
+        bow = f"{design.bow_um:.1f} \u00b5m"
+        facts.append(Fact("Focal plane bows by", bow, design.bow_sentence))
     apart = f"{relay.lateral_colour_airy:.1f} Airy radii"
     facts.append(Fact("Colours apart at the edge", apart, "in the focus, at full scan"))
     return facts
@@ -570,6 +581,8 @@ def _advice(request: RelayRequest) -> list[Advice]:
     ]
     if request.gdd_limit_fs2 is not None:
         advice.insert(0, (PULSE, "Allow the pulses to be stretched more."))
+    if request.largest_bow_um is not None:
+        advice.insert(0, (LARGEST_BOW, "Allow a larger bow."))
     if request.most_lenses < 6:
         advice.insert(0, ("lenses", "Allow more lenses."))
     if not request.any_coating:

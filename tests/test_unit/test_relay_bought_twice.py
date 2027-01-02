@@ -21,6 +21,7 @@ from tests.small_relay_table import small_relay_catalog
 
 LENS = "Thorlabs LSM54-850"
 ASKED = RelayRequest(
+    flat_field=True,  # a focus for each angle: test_search_own_focus
     back_aperture_mm=4.0,
     next_mirror="plain",
     scan_focal_mm=(50.0, 50.0),

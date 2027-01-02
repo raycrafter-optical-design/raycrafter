@@ -64,6 +64,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: dict | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens AND a tube lens together, of catalogue lenses (Thorlabs, Edmund
@@ -104,6 +106,11 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         what counts if left out (Thorlabs tubes and cages; machined: 0.05, 0.1, 3), and "source_mm",
         "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
         scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
+
+        flat_field: false (default), for scanning in thick tissue: each scan angle is judged in its
+        own focus, and field curvature and tilt are not blur. Ask the user; true if the sample is
+        thin or flat. Each design's bow_at_sample_um says how curved its focal plane is: say so
+        where it is over 10, even if they do not mind. largest_bow_um sets a limit.
 
         Then scan_relay_search_status(job_id) now and then, and scan_relay_search_result(job_id)
         once it is done. finish_scan_relay_search(job_id) ends it early with the best so far;
@@ -148,6 +155,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             as_built=as_built,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         return jobs.status(jobs.start(request, save_folder))
 

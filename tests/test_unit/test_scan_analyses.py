@@ -502,6 +502,7 @@ def test_every_analysis_of_one_field_traces_its_scan_angle(name):
     not what it gives on the axis."""
     analysis = SINGLE_FIELD_ANALYSES[name]
     scanned, tilted = _focusing()
+    scanned.ignore_field_curvature = False  # as the one without a scanner is judged
     on_axis = copy.deepcopy(scanned)
     on_axis.selected_field_index = 1  # the scan at 0
     by_scan, by_tilt, at_rest = analysis(scanned), analysis(tilted), analysis(on_axis)

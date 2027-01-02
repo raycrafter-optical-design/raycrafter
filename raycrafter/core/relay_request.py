@@ -114,6 +114,8 @@ class RelayRequest(SearchLimits):
         As in ``ScanLensRequest``.
     flat_field : bool
         As in ``ScanLensRequest``: at the sample behind the objective.
+    largest_bow_um : float or None
+        As in ``ScanLensRequest``.
     """
 
     back_aperture_mm: float | None = None
@@ -123,6 +125,7 @@ class RelayRequest(SearchLimits):
     next_mirror: str | None = None
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     flat_field: bool = field(default=False, kw_only=True)
+    largest_bow_um: float | None = field(default=None, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
     mirror_width_mm: float | None = None
     field_deg: float | None = None

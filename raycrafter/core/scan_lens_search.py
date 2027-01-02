@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.focal_bow import TOO_CURVED, at_sample_um, is_over
 from raycrafter.core.found_on_bench import in_one_colour, put_on_bench, with_own_focus
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
@@ -232,6 +233,9 @@ def _task(request: ScanLensRequest, lenses: OrientedLenses) -> ScanTask:
         scan_error_limit_percent=request.scan_error_limit_percent,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
         mount=request.build_limits.mount,
+        largest_bow_mm=(
+            np.inf if request.largest_bow_um is None else request.largest_bow_um / at_sample_um(1.0)
+        ),
     )
 
 
@@ -370,6 +374,8 @@ def _why_no_scan_lens(design: ScanDesign, request: ScanLensRequest) -> str:
     error = scan.f_theta_percent if request.scan_law == "f-theta" else scan.f_tan_theta_percent
     if over(error, request.scan_error_limit_percent):
         return f"the spot is too far from {request.scan_law}"
+    if is_over(design.bow_um, request.largest_bow_um):
+        return TOO_CURVED
     return ""
 
 

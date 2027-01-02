@@ -69,6 +69,8 @@ class ScanRelayMethods:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -132,6 +134,13 @@ class ScanRelayMethods:
             Of the two together, 3 to 6: the scan lens has 2 or 3 and the tube lens 1 to 3.
         beam_profile : str
             "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
+        flat_field : bool
+            False (a scanned image of thick tissue): each scan angle is judged in its own
+            focus, so that field curvature and tilt do not count as blur, and the bow is said
+            beside. True: all on one flat plane, for thin or flat samples.
+        largest_bow_um : float, optional
+            The most that the focal plane may be curved, in the sample (with an objective of 15 mm
+            where yours is not given). Each design's is in ``bow_um``, limit or not.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -221,6 +230,8 @@ class ScanRelayMethods:
             as_built_builds=as_built_builds,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

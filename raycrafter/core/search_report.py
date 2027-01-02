@@ -604,6 +604,10 @@ class Search(Protocol):
 
     form: SearchForm
 
+    def form_to_start(self) -> SearchForm:
+        """``form`` as it is to be shown for the first time, which may go by the bench as it is now."""
+        ...
+
     def start(self, values: Mapping[str, Any]) -> RunningSearch:
         """Start to search. ``values`` has every value of the form, by its box's key.
 

@@ -26,6 +26,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
+from raycrafter.core.focal_bow import LARGE_BOW_UM, OBJECTIVE_MM
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
 from raycrafter.core.scanner_parts import part_beam_fill
@@ -288,6 +289,7 @@ def coating_row() -> Row:
 # Whether the field has to be flat (#646)
 USED_FOR, FOR_CAMERA, FOR_SCANNING = "used_for", "camera", "scanning"
 FOCAL_PLANE, FLAT_FIELD = "focal_plane", "flat_field"
+LARGEST_BOW = "largest_bow"
 
 
 def focal_plane_row(shown: Callable[[Values], bool] | None = None) -> Row:
@@ -310,6 +312,52 @@ def focal_plane_row(shown: Callable[[Values], bool] | None = None) -> Row:
     )
 
 
+def bow_row() -> Row:
+    """The most that the focal plane may be curved where that does not count as blur."""
+    return Row(
+        LARGEST_BOW,
+        "Largest bow",
+        (
+            number(
+                "bow_um",
+                LARGE_BOW_UM,
+                " \u00b5m",
+                (0.5, 1000.0),
+                1,
+                tip=f"With an objective of {OBJECTIVE_MM:g} mm where yours is not known",
+            ),
+        ),
+        "of the focal plane, in the sample",
+        switch=False,
+        held=AT_MOST,
+        shown=lambda values: not must_be_flat(values),
+    )
+
+
+def largest_bow_of(values: Values) -> float | None:
+    """The limit of ``bow_row``, None where there is none."""
+    if must_be_flat(values) or not values.get(LARGEST_BOW, False):
+        return None
+    return values["bow_um"]
+
+
+def starting_with(form: SearchForm, key: str, start: object) -> SearchForm:
+    """The form with one of its boxes starting at another value."""
+
+    def changed(rows: tuple[Row, ...]) -> tuple[Row, ...]:
+        return tuple(
+            replace(
+                row,
+                boxes=tuple(
+                    replace(box, start=start) if box.key == key else box for box in row.boxes
+                ),
+            )
+            for row in rows
+        )
+
+    return replace(form, rows=changed(form.rows), more=changed(form.more))
+
+
 def must_be_flat(values: Values) -> bool:
     """Whether the whole field has to be sharp on one flat plane; on a camera it has."""
     if values.get(USED_FOR, FOR_SCANNING) == FOR_CAMERA:
@@ -326,7 +374,11 @@ def focal_plane_words(values: Values) -> str:
 
 def flat_words(values: Values) -> str:
     """How the search judged, for what was asked in one line."""
-    return ", flat focal plane" if must_be_flat(values) else ", focal plane may be curved"
+    if must_be_flat(values):
+        return ", flat focal plane"
+    largest_um = largest_bow_of(values)
+    most = "" if largest_um is None else f" by {largest_um:g} \u00b5m"
+    return f", focal plane may be curved{most}"
 
 
 def within_box(key: str, start_percent: float) -> Box:
@@ -851,6 +903,7 @@ def scan_lens_form() -> SearchForm:
             makers_row(),
             coating_row(),
             longest_row(120.0, "from the first glass to the image"),
+            bow_row(),
             space_row((BEFORE, BETWEEN, BEHIND), 25.0),
             pulse_row(),
             *limit_rows(FROM_SCANNER),

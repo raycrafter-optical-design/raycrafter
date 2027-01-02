@@ -23,6 +23,7 @@ from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.field_sweep import smallest_common_spot
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_bow import is_large
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.scanner_figures import ScannerFigures
@@ -48,6 +49,8 @@ STREHL = "Worst Strehl ratio over the field"
 BALLISTIC_COLLECTED = "Light collected (ballistic)"  # of a phantom that cannot be followed
 LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design's table calls it
 # What a search worked out and a design brings with it (``comparison.SearchFigures``)
+# Said where field curvature and tilt are not counted (#646)
+BOW = "Bow of the focal plane at the sample"
 PRACTICE = "Strehl ratio in practice"
 LENGTH = "Length"
 TELECENTRIC = "Telecentric to within"
@@ -151,6 +154,7 @@ ROWS = (
     MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow(STREHL, "", HIGHER, 3),
+    MetricRow(BOW, "\u00b5m", LOWER, 1),
     MetricRow(PRACTICE, "", HIGHER, 2, as_shown=True),
     MetricRow(LENGTH, "mm", None, 0, as_shown=True),
     MetricRow(TELECENTRIC, "\u00b0", LOWER, 1, as_shown=True),
@@ -257,6 +261,11 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
+        # Over the whole scan where two mirrors scan, else along the field
+        over_scan = at_image.compute_scan_map().sheet
+        sheet = over_scan or at_image.compute_wavefront_vs_field().sheet
+        if sheet is not None and math.isfinite(sheet.at_sample_um):
+            values[BOW] = sheet.at_sample_um
     if lenses_without_glass(state):
         return values
     # Without a microscope objective's own losses, as the design report has it (#429).
@@ -338,6 +347,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
             if row.name == PRACTICE and PRACTICE_LOW in metrics[index]:
                 low = metrics[index][PRACTICE_LOW]  # as the list and a tolerance report have it
                 delta = f'<span class="delta">9 builds in 10 reach {low:.2f}</span>' + delta
+            if row.name == BOW and is_large(value):
+                delta += " <small>large</small>"
             if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
                 delta += " <small>objective not counted</small>"
             if row.name == LIGHT_COLLECTED and OF_ALL_THE_GUIDE_SENDS in metrics[index]:

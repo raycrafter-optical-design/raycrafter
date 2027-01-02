@@ -16,9 +16,12 @@ from raycrafter.core.search_forms import (
     ANY_DISTANCE,
     COLOURS,
     FOCAL_WITHIN,
+    FOR_SCANNING,
     FREE_SPACE,
     TO_LENS_HOW,
+    USED_FOR,
     must_be_flat,
+    starting_with,
     tube_lens_form,
 )
 from raycrafter.core.search_limits import BEFORE
@@ -52,9 +55,12 @@ READ_WITH_DISTANCES = 40.0  # where the search chooses the distance: several are
 THREES_WORDS = "Every group of three, by quick formulas at a few spacings"
 
 
-def joined_form() -> SearchForm:
-    """The form of the search."""
-    return with_engine_check(tube_lens_form(), lambda values: checked(request_of(values)), "focal")
+def joined_form(for_scanning: bool = False) -> SearchForm:
+    """The form of the search. ``for_scanning``: it starts on a lens for scanning, not for a camera."""
+    form = tube_lens_form()
+    if for_scanning:
+        form = starting_with(form, USED_FOR, FOR_SCANNING)
+    return with_engine_check(form, lambda values: checked(request_of(values)), "focal")
 
 
 def request_of(values: Values) -> TubeLensRequest:

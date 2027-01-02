@@ -447,9 +447,10 @@ def picture_scale(result: PsfResult) -> PictureScale:
 def refocused_text(result: PsfResult) -> str:
     """The Strehl ratio refocused where it is worth showing, e.g. " (0.998 refocused)"; else ""."""
     far = result.far_field
-    if far is None or not far.differs_refocused(result.strehl):
+    refocused = result.strehl_refocused if far is None else far.strehl_refocused
+    if not refocused - result.strehl > REFOCUSED_DIFFERENCE:  # NaN is not either
         return ""
-    return f" ({far.strehl_refocused:.3f} refocused)"
+    return f" ({refocused:.3f} refocused)"
 
 
 def far_field_text(result: PsfResult) -> str:

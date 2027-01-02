@@ -87,6 +87,9 @@ class RelayMeasures:
         (the scan angle over the magnification), in per cent.
     relay_length_mm : float
         From the mirror to the back aperture.
+    bow_per_mm : float or None
+        How much the curvature of the wavefronts at the back aperture differs over the scan
+        (``focal_bow.parallel_at_sample_um`` makes it the bow of the focal plane in the sample).
     """
 
     magnification: float
@@ -103,6 +106,7 @@ class RelayMeasures:
     curvature_depths: float | None
     f_theta_percent: float
     relay_length_mm: float
+    bow_per_mm: float | None = None
 
     def to_plain(self) -> dict:
         """As plain data, for JSON."""
@@ -335,6 +339,7 @@ def measure_relay(
         curvature_depths=max(curvature) if curvature else None,
         f_theta_percent=float(np.nanmax(np.abs(f_theta))) if f_theta.size else 0.0,
         relay_length_mm=float(objective.z - source_z),
+        bow_per_mm=None if measures.bow_mm is None else measures.bow_mm / focal_mm**2,
     )
     measures.focal_length_mm = focal_lengths_mm[0]
     measures.length_mm = relay.relay_length_mm

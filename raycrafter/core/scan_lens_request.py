@@ -102,6 +102,10 @@ class ScanLensRequest(TubeLensRequest):
         correction can take out.
     flat_field : bool
         As in ``TubeLensRequest``, but False to start with.
+    largest_bow_um : float or None
+        The most that the focal plane may be curved, in the sample behind an objective
+        (``core.focal_bow`` says which is assumed), whether or not that counts as blur. None: no
+        limit; the bow is said in any case.
     """
 
     beam_diameter_mm: float = 4.0
@@ -120,6 +124,7 @@ class ScanLensRequest(TubeLensRequest):
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
     flat_field: bool = field(default=False, kw_only=True)
+    largest_bow_um: float | None = field(default=None, kw_only=True)
 
     @property
     def one_at_a_time(self) -> bool:
@@ -134,6 +139,12 @@ class ScanLensRequest(TubeLensRequest):
             self.beam_profile,
             [cut_by_scanner_mm(self.scanner, self.mirror_width_mm)],
         )
+
+
+def check_largest_bow(largest_bow_um: float | None) -> None:
+    """Raise ValueError unless the limit on the bow of the focal plane, if given, is a number above 0."""
+    if largest_bow_um is not None and not 0.0 < largest_bow_um < math.inf:
+        raise ValueError("The largest bow of the focal plane (largest_bow_um) must be more than 0")
 
 
 def check_mirror_width(mirror_width_mm: float | None) -> None:
@@ -186,6 +197,7 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
     if not field_deg > 0.0:
         raise ValueError("The scan angle must be more than 0")
     check_mirror_width(request.mirror_width_mm)
+    check_largest_bow(request.largest_bow_um)
     for name, value in (
         ("room for the scanner", request.least_mirror_room_mm),
         ("limit on the angle at the image", request.telecentric_limit_deg),

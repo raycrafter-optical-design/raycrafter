@@ -7,7 +7,7 @@ said, and called large over ``LARGE_BOW_UM``.
 A lens of focal length f and an objective of focal length F behind it bring a shift of the focus d at
 the lens to the sample as n d (F / f)^2, n being the index there. For the image of a scan lens, f is
 the tube lens's; for light judged behind an ideal lens, that lens's. What is not on the bench or in the
-form is assumed: ``OBJECTIVE_MM``, ``TUBE_LENS_MM``, and water. It has no Qt code.
+form is assumed: ``OBJECTIVE_MM``, ``TUBE_LENS_MM``, ``SCAN_LENS_MM`` and water. It has no Qt code.
 """
 
 from __future__ import annotations
@@ -23,8 +23,12 @@ from raycrafter.core.transmission import objective_elements
 
 OBJECTIVE_MM = 15.0
 TUBE_LENS_MM = 200.0
+SCAN_LENS_MM = 50.0  # behind a relay from one scan mirror to the next
 WATER_INDEX = 1.33
 LARGE_BOW_UM = 10.0
+TOO_CURVED = "the focal plane is more curved than allowed"
+# The search goes by fewer rays than the check
+BOW_SLACK = 1.03
 
 
 def at_sample_um(
@@ -35,9 +39,29 @@ def at_sample_um(
     return 1000.0 * WATER_INDEX * abs(shift_mm) * (objective_mm / focal_mm) ** 2
 
 
+def parallel_at_sample_um(
+    curving_per_mm: float, objective_mm: float | None = None, to_mirror: bool = False
+) -> float:
+    """The bow in the sample (um) of light that leaves nearly parallel, from how much the curvature
+    of its wavefronts differs over the scan (1/mm). ``objective_mm``: of the objective it goes into,
+    None for the assumed one. ``to_mirror``: it goes to a next scan mirror, and from there through an
+    assumed scan lens and tube lens."""
+    if to_mirror:
+        return at_sample_um(curving_per_mm * SCAN_LENS_MM**2)
+    focal_mm = OBJECTIVE_MM if objective_mm is None else objective_mm
+    return 1000.0 * WATER_INDEX * abs(curving_per_mm) * focal_mm**2
+
+
 def is_large(bow_um: float) -> bool:
     """Whether a bow should be pointed out even to those who do not mind a curved focal plane."""
     return bow_um > LARGE_BOW_UM
+
+
+def is_over(bow_um: float | None, largest_um: float | None) -> bool:
+    """Whether a bow breaks the limit asked for, if there is one; one that is not known does."""
+    if largest_um is None:
+        return False
+    return bow_um is None or not bow_um <= BOW_SLACK * largest_um
 
 
 def bow_words(bow_um: float, objective_mm: float = OBJECTIVE_MM, assumed: bool = True) -> str:
