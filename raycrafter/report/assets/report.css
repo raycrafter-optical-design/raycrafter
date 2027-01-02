@@ -194,6 +194,7 @@ ul.footnotes sup, td sup { margin-left: 1px; }
 @media print { .chart-tools, .chart-tip { display: none; } }
 /* The maps over a scan (scan_map.js): two side by side, one under the other on a narrow page. */
 .scan-map-views { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: center; }
+.scan-map-box { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 8px; font-size: 13px; cursor: pointer; }
 .scan-map-view { position: relative; flex: 1 1 320px; max-width: 560px; margin: 0; }
 .scan-map-view figcaption { text-align: center; font-size: 13px; color: var(--text-2); margin-bottom: 4px; }
 .scan-cell-face { stroke: var(--card); stroke-width: 1; }

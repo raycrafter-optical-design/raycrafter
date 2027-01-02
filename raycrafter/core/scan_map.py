@@ -17,6 +17,7 @@ too, for the window and the report to share. It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
@@ -25,9 +26,13 @@ import numpy as np
 
 from raycrafter import palette
 from raycrafter.core import field_names, scanners
+from raycrafter.core.error_sources import error_sources, source_lines
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.focal_bow import FocalSheet
 from raycrafter.core.light_guide import light_guide_reason
+from raycrafter.core.own_focus import ignores_field_curvature
+from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.reference_sphere import carried
 from raycrafter.core.state import AnyField, BeamField, EvaluatedState, OpticalState, PlacedMirror
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text
 from raycrafter.core.wavefront import (
@@ -36,7 +41,7 @@ from raycrafter.core.wavefront import (
     SWEEP_PUPIL_SAMPLES,
     trace_wavefronts,
 )
-from raycrafter.core.wavefront_results import judge_waves
+from raycrafter.core.wavefront_results import WaveQuality, judge_waves, with_points
 
 GRID_SIZES = (5, 9)  # cells each way, as the window offers them; the first by default
 LARGEST_GRID = 21
@@ -83,6 +88,10 @@ class ScanMapResult:
         What to bear in mind.
     sheet : FocalSheet or None
         Where field curvature and tilt are not counted, the sheet the cells' foci lie on (#646).
+    at_own_foci : bool
+        True where each cell is judged at its own best focus, False where all are on the plane.
+    sources : list of dict
+        What each cell's error is made of (``error_sources``), row by row; empty if not asked for.
     """
 
     field_index: int
@@ -103,6 +112,8 @@ class ScanMapResult:
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
     sheet: FocalSheet | None = None
+    at_own_foci: bool = False
+    sources: list[dict[str, float]] = field(default_factory=list)
 
     def values(self, view: str) -> np.ndarray:
         """The numbers of one of ``VIEWS``."""
@@ -166,10 +177,26 @@ def same_map_field_index(state: OpticalState) -> int:
     return next(index for index, light in enumerate(state.fields) if what_counts(light) == wanted)
 
 
-def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMapResult:
+def compute_scan_map_both_ways(state: OpticalState) -> tuple[ScanMapResult, ScanMapResult | None]:
+    """The map as the bench is judged, with what each cell's error is made of, and the same the other
+    way: with field curvature and tilt counted if the first leaves them out, and left out if not
+    (``own_focus``). None for the other where there is none: no map, or no focus to judge at."""
+    shown = compute_scan_map(state, with_sources=True)
+    if shown.unavailable_reason:
+        return shown, None
+    turned = copy.copy(state)
+    turned.ignore_field_curvature = not ignores_field_curvature(evaluated_state(state))
+    other = compute_scan_map(turned, with_sources=True)
+    return shown, (other if other.at_own_foci != shown.at_own_foci else None)
+
+
+def compute_scan_map(
+    state: OpticalState, points: int = GRID_SIZES[0], with_sources: bool = False
+) -> ScanMapResult:
     """The Strehl ratio and RMS wavefront error of the selected field's beam over the whole of its
     scan (see the module docstring), ``points`` by ``points`` cells: on the image plane, or on the
     evaluation plane while that is separate. The plane stays where it is, so focus it first.
+    ``with_sources``: say also what each cell's error is made of (``error_sources``).
 
     Raises
     ------
@@ -220,9 +247,27 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
         setattr(result, name, getattr(quality, name).reshape(shape))
     result.collimated = quality.collimated
     result.sheet = quality.sheet(state)
+    result.at_own_foci = quality.at_own_foci
+    if with_sources:
+        result.sources = _sources(state, lights, waves, quality)
     with_strehl = np.flatnonzero(np.isfinite(quality.strehl))
     result.notes = quality.notes(state, [lights[number] for number in with_strehl], result.sheet)
     return result
+
+
+def _sources(
+    state: OpticalState, lights: list[AnyField], waves: list[PupilWave], quality: WaveQuality
+) -> list[dict[str, float]]:
+    """What each wave's error is made of (``error_sources``), where ``quality`` judged it."""
+    if quality.collimated:
+        waves = [wave.against_plane_wave() if wave.phase_mm.size else wave for wave in waves]
+    waves = with_points(state, lights, waves)
+    if quality.at_own_foci:
+        waves = [
+            carried(wave, float(shift_mm)) if math.isfinite(shift_mm) else wave
+            for wave, shift_mm in zip(waves, quality.shift_mm)
+        ]
+    return [error_sources(wave) for wave in waves]
 
 
 def scan_grid(
@@ -373,4 +418,6 @@ def cell_value_lines(result: ScanMapResult, row: int, column: int) -> list[str]:
         return [NO_LIGHT_TEXT]
     strehl, rms = (cell_text(result, view, row, column) for view in VIEWS)
     lines = [f"Strehl ratio {strehl}", f"RMS wavefront {rms} waves"]
+    if result.sources:
+        lines += source_lines(result.sources[row * result.across_deg.size + column])
     return [*lines, CUT_TEXT] if result.vignetted[row, column] else lines

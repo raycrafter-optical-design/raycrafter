@@ -12,9 +12,11 @@ import pytest
 from raycrafter import palette
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import scan_map, scanners, wavefront_results
+from raycrafter.core.error_sources import source_lines
 from raycrafter.core.examples import (
     galvo_pair_scan_tube_catalogue,
     parabolic_scan_engine_catalogue,
+    relay_4f_galvos_catalogue,
     two_photon_cousa,
 )
 from raycrafter.core.field_names import scan_line
@@ -26,9 +28,11 @@ from raycrafter.core.scan_map import (
     ScanMapResult,
     cell_text,
     compute_scan_map,
+    compute_scan_map_both_ways,
 )
-from raycrafter.core.state import MirrorScan, OpticalState, PlacedMirror
+from raycrafter.core.state import BeamProfile, MirrorScan, OpticalState, PlacedMirror
 from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
+from raycrafter.core.zernike import compute_zernike
 from raycrafter.report import comparison
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
 from raycrafter.report.figures import draw_named_plot
@@ -195,12 +199,76 @@ def test_the_tool_gives_the_map_and_says_why_there_is_none():
 
 
 def test_the_report_holds_every_cells_numbers_as_data():
-    """#647 is to add to what a hover says, so the values are not baked into a picture."""
+    """Of both maps: as the bench is judged, and with field curvature counted (#647)."""
     card = scan_map_card(model_of(galvo_pair_scan_tube_catalogue()))
     data = json.loads(re.search(r'application/json">(.*?)</script>', card, re.S).group(1))
-    assert [len(view["cells"]) for view in data["views"]] == [25, 25] == [len(data["cells"])] * 2
-    assert data["cells"][0]["head"] == "x=-5.00°, y=-5.00°"
-    assert data["views"][0]["cells"][12]["framed"]
+    assert data["box"] == {"text": "Ignore field curvature and tilt", "ticked": True}
+    assert len(data["maps"]) == 2
+    for each in data["maps"]:
+        assert (
+            [len(view["cells"]) for view in each["views"]] == [25, 25] == [len(each["cells"])] * 2
+        )
+        assert each["cells"][0]["head"] == "x=-5.00°, y=-5.00°"
+        assert each["views"][0]["cells"][12]["framed"]
+    own, flat = (each["cells"][0]["lines"] for each in data["maps"])
+    assert own[2].endswith("waves astigmatism") and flat[2].endswith("waves defocus")
+    assert card.count('class="scan-map-notes" hidden') == 1
+
+
+def test_the_two_maps_are_those_of_the_bench_judged_each_way():
+    for starts in (None, True, False):  # None: a bench with scanners leaves curvature out
+        state = two_photon_cousa()
+        state.ignore_field_curvature = starts
+        shown, other = compute_scan_map_both_ways(state)
+        assert other is not None and state.ignore_field_curvature is starts
+        assert (shown.at_own_foci, other.at_own_foci) == (starts is not False, starts is False)
+        for each in (shown, other):
+            state.ignore_field_curvature = each.at_own_foci
+            np.testing.assert_array_equal(each.strehl, compute_scan_map(state).strehl)
+
+
+def test_what_the_error_is_made_of_adds_up_to_it():
+    """Of light cut off a little, as here at every angle, too."""
+    for result in compute_scan_map_both_ways(two_photon_cousa()):
+        assert result is not None and result.vignetted.all()
+        summed = [np.sqrt(sum(size**2 for size in each.values())) for each in result.sources]
+        np.testing.assert_allclose(summed, result.rms_waves.ravel(), rtol=1e-9)
+
+
+def test_for_a_whole_pupil_it_is_the_zernike_terms():
+    state = relay_4f_galvos_catalogue()
+    state.ignore_field_curvature = False
+    state.beam_profile = BeamProfile.UNIFORM
+    result = compute_scan_map(state, 3, with_sources=True)
+    assert not result.vignetted.any()
+    corner = [light.scan_angles_deg for light in state.fields].index(
+        tuple(mirror.scan.max_angle_deg for mirror in scanners.scanning_mirrors(state))
+    )
+    state.selected_field_index = corner
+    found = compute_zernike(state)
+    assert not found.unavailable_reason
+    terms = found.coefficients_waves
+    across, up = (
+        np.flatnonzero(np.isclose(np.abs(angles), angles[-1]))
+        for angles in (result.across_deg, result.up_deg)
+    )
+    defocus = [result.sources[row * 3 + column]["defocus"] for row in up for column in across]
+    astigmatism = [
+        result.sources[row * 3 + column]["astigmatism"] for row in up for column in across
+    ]
+    assert np.isclose(defocus, abs(terms[3]), rtol=0.01).any()
+    assert np.isclose(astigmatism, np.hypot(terms[4], terms[5]), rtol=0.01).any()
+
+
+def test_the_lines_of_a_hover_are_the_largest_few():
+    sources = {"defocus": 0.5, "astigmatism": 0.7, "coma": 0.2, "trefoil": 0.1, "pentafoil": 0.06}
+    assert source_lines(sources) == [
+        "0.70 waves astigmatism",
+        "0.50 waves defocus",
+        "0.20 waves coma",
+    ]
+    assert source_lines({"coma": 0.004}) == ["No aberration over 0.01 waves"]
+    assert source_lines({}) == []
 
 
 def test_the_figure_and_the_comparison_page():

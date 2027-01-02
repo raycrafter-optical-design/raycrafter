@@ -1,8 +1,9 @@
 // The maps over a scan in the RayCrafter HTML report (see raycrafter/report/scan_map_report.py). Each
-// <div class="scan-map"> holds its data as JSON: the angles, a list of "views" (the Strehl ratio, the RMS
-// wavefront), each with every cell's text and colours, and what a hover says of each cell (its
-// "lines"). This draws a view as an SVG grid, and the read-out as the curves have it (charts.js).
-// The values are the page's data, not part of a picture, so a switch can draw another view in place.
+// <div class="scan-map"> holds its data as JSON: the angles and one or two "maps", each a list of "views"
+// (the Strehl ratio, the RMS wavefront) with every cell's text and colours, and what a hover says of
+// each cell (its "lines"). This draws a view as an SVG grid, and the read-out as the curves have it
+// (charts.js). With two maps a tick box ("box") changes from one to the other, and to its notes: the
+// first is the design as it is judged, the second with field curvature and tilt counted the other way.
 (() => {
   const SVG = 'http://www.w3.org/2000/svg';
   const WIDTH = 480, HEIGHT = 350, LEFT = 58, TOP = 4, RIGHT = 6, BOTTOM = 42;  // of a view's drawing
@@ -28,18 +29,35 @@
   class ScanMap {
     constructor(container, spec) {
       this.spec = spec;
+      this.notes = [...container.parentElement.querySelectorAll('.scan-map-notes')];
       container.replaceChildren();
-      const row = htmlElement('div', 'scan-map-views', container);
-      for (const view of spec.views) {
-        const holder = htmlElement('figure', 'scan-map-view', row);
+      if (spec.box) {
+        const label = htmlElement('label', 'scan-map-box', container);
+        const box = htmlElement('input', '', label);
+        box.type = 'checkbox';
+        box.checked = spec.box.ticked;
+        label.append(spec.box.text);
+        box.addEventListener('change', () => this.show(box.checked === spec.box.ticked ? 0 : 1));
+      }
+      this.row = htmlElement('div', 'scan-map-views', container);
+      this.show(0);
+    }
+
+    // One of the maps, by its number: both its views and its notes.
+    show(number) {
+      this.cells = this.spec.maps[number].cells;
+      this.row.replaceChildren();
+      for (const view of this.spec.maps[number].views) {
+        const holder = htmlElement('figure', 'scan-map-view', this.row);
         htmlElement('figcaption', '', holder, view.label);
         this.draw(holder, view);
       }
+      this.notes.forEach((notes, which) => { notes.hidden = which !== number; });
     }
 
     // One view: a cell for each pair of angles, the lowest angles at the bottom left.
     draw(holder, view) {
-      const { across, up, cells } = this.spec;
+      const { across, up } = this.spec, cells = this.cells;
       const svg = svgElement('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, role: 'img', 'aria-label': view.label }, holder);
       const tip = htmlElement('div', 'chart-tip', holder);
       tip.hidden = true;

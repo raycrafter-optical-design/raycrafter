@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Polygon, Rectangle
 
 from raycrafter import palette
+from raycrafter.core.own_focus import IGNORE_CURVATURE
 from raycrafter.core.scan_map import (
     CUT_TEXT,
     RMS_WAVEFRONT,
@@ -32,7 +33,7 @@ from raycrafter.core.scan_map import (
     top_of_scale,
 )
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_RMS_WAVES, DIFFRACTION_LIMIT_STREHL
-from raycrafter.report.figures import not_applicable_figure, style_axes
+from raycrafter.report.figures import not_applicable_figure, notes_html, style_axes
 from raycrafter.report.viewer_3d import json_for_script
 
 FIGURE_SIZE, STACKED_FIGURE_SIZE = (9.6, 4.0), (4.6, 7.0)  # inches
@@ -43,10 +44,28 @@ PLOT_SHARE = 0.84  # about how much of the figure's width its plots take
 CORNER_SHARE, FRAME_INSET = 0.12, 0.07  # of a cell, as in the window
 
 
-def scan_map_dict(result: ScanMapResult) -> dict:
-    """The map as the JSON-ready dictionary ``assets/scan_map.js`` reads: each of ``views`` has an entry
-    for every cell, and so has ``cells``, whose ``lines`` are what a hover says. The cells go row
-    by row, from the lowest angles."""
+def scan_map_dict(result: ScanMapResult, other: ScanMapResult | None = None) -> dict:
+    """The map as the JSON-ready dictionary ``assets/scan_map.js`` reads. ``maps`` is the map as the
+    design is judged and, if there is an ``other`` (``compute_scan_map_both_ways``), that with field
+    curvature and tilt counted the other way, which the page's ``box`` switches to: its text, and
+    whether it starts ticked. Both have one colour scale, so that the switch shows what changes."""
+    tops = {
+        view: max(top_of_scale(each, view) for each in (result, other) if each is not None)
+        for view in VIEWS
+    }
+    return {
+        "x_label": axis_label(result.across_name),
+        "y_label": axis_label(result.up_name),
+        "across": angle_ticks(result.across_deg),
+        "up": angle_ticks(result.up_deg),
+        "box": None if other is None else {"text": IGNORE_CURVATURE, "ticked": result.at_own_foci},
+        "maps": [_map_dict(each, tops) for each in (result, other) if each is not None],
+    }
+
+
+def _map_dict(result: ScanMapResult, tops: dict[str, float]) -> dict:
+    """One map: each of ``views`` has an entry for every cell, and so has ``cells``, whose ``lines`` are
+    what a hover says. The cells go row by row, from the lowest angles."""
     places = [
         (row, column)
         for row in range(result.up_deg.size)
@@ -54,11 +73,7 @@ def scan_map_dict(result: ScanMapResult) -> dict:
     ]
     views = []
     for view in VIEWS:
-        values, marked, top = (
-            result.values(view),
-            is_marked(result, view),
-            top_of_scale(result, view),
-        )
+        values, marked, top = result.values(view), is_marked(result, view), tops[view]
         cells = []
         for place in places:
             colour = cell_colour(float(values[place]), view, top)
@@ -72,10 +87,6 @@ def scan_map_dict(result: ScanMapResult) -> dict:
             )
         views.append({"label": title_text(result, view), "cells": cells})
     return {
-        "x_label": axis_label(result.across_name),
-        "y_label": axis_label(result.up_name),
-        "across": angle_ticks(result.across_deg),
-        "up": angle_ticks(result.up_deg),
         "views": views,
         "cells": [
             {
@@ -88,10 +99,14 @@ def scan_map_dict(result: ScanMapResult) -> dict:
     }
 
 
-def scan_map_html(result: ScanMapResult) -> str:
-    """The map as the element ``assets/scan_map.js`` fills in."""
-    data = json_for_script(scan_map_dict(result))
-    return f'<div class="scan-map"><script type="application/json">{data}</script></div>'
+def scan_map_html(result: ScanMapResult, other: ScanMapResult | None = None) -> str:
+    """The map as the element ``assets/scan_map.js`` fills in, and the notes on it; those on the
+    ``other`` are there but hidden, until the box is clicked."""
+    data = json_for_script(scan_map_dict(result, other))
+    notes = f'<div class="scan-map-notes">{notes_html(result.notes)}</div>'
+    if other is not None:
+        notes += f'<div class="scan-map-notes" hidden>{notes_html(other.notes)}</div>'
+    return f'<div class="scan-map"><script type="application/json">{data}</script></div>{notes}'
 
 
 def marks_text(result: ScanMapResult) -> str:

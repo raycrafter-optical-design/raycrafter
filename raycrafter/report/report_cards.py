@@ -36,7 +36,7 @@ from raycrafter.core.plot_geometry import (
     vignetting_notes,
     vignetting_text,
 )
-from raycrafter.core.scan_map import scan_map_reason
+from raycrafter.core.scan_map import compute_scan_map_both_ways, scan_map_reason
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import (
     AnyElement,
@@ -168,14 +168,15 @@ def scan_map_card(model: OpticalModel) -> str:
     scans in two directions."""
     if scan_map_reason(model.evaluated_state()):
         return ""
-    result = model.compute_scan_map()
-    marks = marks_text(result) if not result.unavailable_reason else ""
+    result, other = compute_scan_map_both_ways(model.state)
+    shown = [each for each in (result, other) if each and not each.unavailable_reason]
+    marks = max((marks_text(each) for each in shown), key=len, default="")
     return analysis_card_html(
         "scan_map",
         "Quality over the scan",
         result.unavailable_reason,
         " &middot; ".join(html.escape(each) for each in ("The whole scan", marks) if each),
-        lambda: scan_map_html(result) + figures.notes_html(result.notes),
+        lambda: scan_map_html(result, other),
         "span-6",
     )
 

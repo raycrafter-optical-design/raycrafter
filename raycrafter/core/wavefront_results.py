@@ -521,7 +521,7 @@ def _judge_some(
 ) -> None:
     """Enter in ``quality`` what the waves of some of the fields (their ``numbers`` in
     ``lights``) come to: ``judge_waves``' numbers for each."""
-    waves = _with_points(state, [lights[number] for number in numbers], waves)
+    waves = with_points(state, [lights[number] for number in numbers], waves)
     for number, wave in zip(numbers, waves):
         if wave.unavailable_reason:
             quality.lit[number] = False
@@ -539,7 +539,7 @@ def _judge_some(
             quality.strehl[number] = reported_strehl(quality.strehl_bound[number])
 
 
-def _with_points(
+def with_points(
     state: OpticalState, lights: list[AnyField], waves: list[PupilWave]
 ) -> list[PupilWave]:
     """The waves with the points that the RMS wavefront is integrated over, not the grid's: a cut
@@ -570,7 +570,7 @@ def _judge_at_own_foci(
         )
         (groups if resolved else steep).append(lit)
     numbers = [number for group in groups for number in group]
-    pointed = _with_points(
+    pointed = with_points(
         state, [lights[n] for n in numbers], [waves[number] for number in numbers]
     )
     _enter_own_foci(groups, dict(zip(numbers, pointed)), quality)
@@ -581,7 +581,7 @@ def _judge_at_own_foci(
         finer = trace_wavefronts(state, some, FINE_PUPIL_SAMPLES)
         if quality.collimated:
             finer = [_against_plane_wave(wave) for wave in finer]
-        _enter_own_foci(batch, dict(zip(numbers, _with_points(state, some, finer))), quality)
+        _enter_own_foci(batch, dict(zip(numbers, with_points(state, some, finer))), quality)
         del finer
 
 

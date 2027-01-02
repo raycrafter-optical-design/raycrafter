@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from raycrafter.core import OpticalModel
-from raycrafter.core.examples import parabolic_scan_engine
+from raycrafter.core.examples import parabolic_scan_engine, parabolic_scan_engine_catalogue
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
 from raycrafter.report import build_report_html
@@ -255,7 +255,7 @@ def test_the_grid_of_scan_points_hides_a_whole_line(browser, tmp_path):
 def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_path):
     """#645: both maps, every cell with its value, and both values in the read-out."""
     model = OpticalModel(empty=True)
-    model.state = parabolic_scan_engine()
+    model.state = parabolic_scan_engine_catalogue()
     path = tmp_path / "scan.html"
     path.write_text(build_report_html(model), encoding="utf-8")
     page = browser.new_page(viewport={"width": 1400, "height": 900})
@@ -268,6 +268,18 @@ def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_
     card.locator(".scan-cell").first.hover()
     said = card.locator(".chart-tip:visible").text_content()
     assert "x=-10.00°, y=-10.00°" in said and "Strehl ratio" in said and "RMS wavefront" in said
+    assert "waves astigmatism" in said and "defocus" not in said
+    # With field curvature counted the values are worse, and the hover says why (#647)
+    before = card.locator(".scan-cell-text").all_text_contents()
+    box = card.get_by_label("Ignore field curvature and tilt")
+    assert box.is_checked() and card.locator(".scan-map-notes:visible").count() <= 1
+    box.click()
+    after = card.locator(".scan-cell-text").all_text_contents()
+    assert len(after) == 50 and float(after[0]) < float(before[0])
+    card.locator(".scan-cell").first.hover()
+    assert "waves defocus" in card.locator(".chart-tip:visible").text_content()
+    box.click()
+    assert card.locator(".scan-cell-text").all_text_contents() == before
     assert errors == []
     page.close()
 
