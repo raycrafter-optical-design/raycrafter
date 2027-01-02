@@ -18,6 +18,7 @@ from raycrafter.core.lens_swap_builds import builds_of_designs
 from raycrafter.core.lens_swap_request import LensSwapRequest
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.own_focus import sharing_focus
+from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.scanners import DEFAULT_SCAN, set_scan
 from raycrafter.core.tolerance_adjustments import CENTRING, _choices
 from raycrafter.core.tolerance_terms import error_terms
@@ -45,6 +46,17 @@ def test_an_objective_of_real_lenses_needs_no_mark(kind, inputs):
 
 def test_a_scan_and_tube_lens_alone_are_still_followed_by_an_assumed_objective():
     scale = sample_scale(examples.galvo_pair_scan_tube_catalogue())
+    assert scale is not None and "assumed objective of 15 mm" in scale.assumed
+
+
+def test_a_scan_lens_behind_an_element_of_no_power_is_no_objective():
+    """It gets parallel light too, as an objective does."""
+    model = OpticalModel(empty=True)
+    model.state = examples.galvo_pair_scan_tube_catalogue()
+    del model.state.elements[3:]
+    lens = model.state.elements[2]
+    model.state.elements.insert(2, make_paraxial_lens(1e6, lens.z - 20.0))
+    scale = sample_scale(model.state)
     assert scale is not None and "assumed objective of 15 mm" in scale.assumed
 
 

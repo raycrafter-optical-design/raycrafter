@@ -37,7 +37,12 @@ from raycrafter.core.back_aperture import (
     inside_opening,
 )
 from raycrafter.core.field_names import field_name
-from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
+from raycrafter.core.field_sweep import (
+    BACK_APERTURE_RAYS,
+    PlaneFootprint,
+    is_objective_to_sample,
+    trace_to_surface,
+)
 from raycrafter.core.light_guide import point_place
 from raycrafter.core.plot_geometry import detector_fraction_text, position_text
 from raycrafter.core.state import (
@@ -48,7 +53,7 @@ from raycrafter.core.state import (
     PlacedLens,
     is_fold_mirror,
 )
-from raycrafter.core.stop import stop_index, stop_surface_number
+from raycrafter.core.stop import stop_index, stop_surface_number, stop_z_mm
 
 IMAGE_PLANE = "image"  # what the ``element`` argument is, to look at the image plane
 IMAGE_PLANE_LABEL = "Image plane"
@@ -409,7 +414,8 @@ def _radius_mm(state: OpticalState, target: FootprintSurface) -> float | None:
 
 
 def vertex_z_mm(state: OpticalState, target: FootprintSurface) -> float:
-    """Where along the axis the surface's vertex is."""
+    """Where along the axis the surface's vertex is; of an objective that sends the light to the
+    sample its back aperture, where its footprint is taken."""
     if target.element_index is None:
         return state.image_z
     element = state.elements[target.element_index]
@@ -418,7 +424,7 @@ def vertex_z_mm(state: OpticalState, target: FootprintSurface) -> float:
         return element.z + sum(
             surface.thickness_after for surface in surfaces[: target.surface_number]
         )
-    return element.z
+    return stop_z_mm(element) if is_objective_to_sample(element) else element.z
 
 
 def _field_footprint(

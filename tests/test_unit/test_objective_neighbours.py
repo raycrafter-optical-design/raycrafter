@@ -11,6 +11,7 @@ from raycrafter.core import apertures, examples, placement, windows
 from raycrafter.core.analysis import trace_fast, trace_ray_bundles
 from raycrafter.core.back_aperture import set_back_aperture
 from raycrafter.core.field_sweep import compute_back_aperture, trace_to_surface
+from raycrafter.core.footprint_diagram import FootprintSurface, vertex_z_mm
 from raycrafter.core.glass_path import central_ray_path
 from raycrafter.core.key_planes import (
     BACK_APERTURE_ANCHOR,
@@ -84,6 +85,7 @@ def test_the_footprint_on_an_objective_is_on_its_back_aperture(medium):
     assert seen.z_mm == pytest.approx(LENS_Z_MM - 9.0)
     assert seen.max_walk_mm == pytest.approx(0.0, abs=1e-9)
     assert np.ptp(seen.field_footprints[0].rim_y) == pytest.approx(8.0, rel=1e-3)
+    assert vertex_z_mm(state, FootprintSurface("", 0, 0)) == pytest.approx(seen.z_mm)
 
 
 def test_the_stated_walk_is_that_on_the_back_aperture_of_an_objective_put_there():
@@ -115,6 +117,14 @@ def test_a_coverslip_is_not_taken_for_the_objective():
     state.elements.append(windows.make_window(25.0, 0.17, z=plane.z_mm + 30.5))
     (found,) = least_walk_at_objective(state)
     assert found.z_mm == pytest.approx(plane.z_mm, abs=1e-6)
+
+
+def test_the_plane_offered_is_in_front_of_an_objective_of_real_lenses():
+    state = examples.two_photon_cousa()
+    (plane,) = least_walk_at_objective(state)
+    cousa = next(each for each in state.elements if "Cousa" in each.name)
+    assert plane.z_mm < cousa.back_z < state.image_z
+    assert plane.z_mm == pytest.approx(567.5, abs=0.5)
 
 
 def test_a_scanner_behind_the_last_lens_counts():

@@ -209,10 +209,15 @@ def _objective(state: OpticalState) -> list[PlacedLens]:
 
 
 def _unmarked_objective(state: OpticalState, last_mirror: int) -> list[PlacedLens]:
-    """The lenses that stand in an objective's place without being marked (#648): the last on the
-    bench, where the lenses between the last mirror that scans and them send them parallel light, as a
-    scan lens and a tube lens do; or those that focus into a liquid or tissue, as only an objective
-    does. A scan lens has none in front of it. None: an empty list."""
+    """The lens that stands in an objective's place without being marked (#648), in a list of one: the
+    last on the bench behind a mirror that scans, if it is
+
+    - of real glass, and the light comes to its focus in a liquid or tissue, as only an objective's does;
+    - an ideal thin lens, and the lenses between the mirror and it send it parallel light, as a scan
+      lens and a tube lens do. A scan lens has none in front of it.
+
+    None: an empty list. Of a dry one of real glass nothing tells it from a scan lens behind a relay or
+    behind an element of no power: it is to be marked."""
     behind = [
         element
         for element in state.elements[last_mirror + 1 :]
@@ -220,21 +225,16 @@ def _unmarked_objective(state: OpticalState, last_mirror: int) -> list[PlacedLen
     ]
     if last_mirror < 0 or not behind:
         return []
-    # The fewest lenses at the end that parallel light reaches: a longer end has the tube lens too
-    for first in range(len(behind) - 1, 0, -1):
-        end = behind[first:]
-        if not all(isinstance(element, PlacedLens) for element in end):
-            break
-        own_mm = _focal_length_mm(state, end)
-        if own_mm > LONGEST_OBJECTIVE_MM:
-            continue
-        if _focal_length_mm(state, behind[:first]) > NEARLY_AFOCAL_TIMES * own_mm:
-            return [element for element in end if isinstance(element, PlacedLens)]
-    last = behind[-1]
-    index = image_index(state, state.selected_field.wavelength_nm)
-    if index >= IN_AIR_BELOW and isinstance(last, PlacedLens) and not last.is_ideal_thin_lens:
-        return [last]
-    return []
+    *in_front, last = behind
+    if not isinstance(last, PlacedLens):
+        return []
+    if not last.is_ideal_thin_lens:
+        index = image_index(state, state.selected_field.wavelength_nm)
+        return [last] if index >= IN_AIR_BELOW else []
+    own_mm = _focal_length_mm(state, [last])
+    if not in_front or own_mm > LONGEST_OBJECTIVE_MM:
+        return []
+    return [last] if _focal_length_mm(state, in_front) > NEARLY_AFOCAL_TIMES * own_mm else []
 
 
 def _focal_length_mm(state: OpticalState, elements: Sequence[AnyElement]) -> float:

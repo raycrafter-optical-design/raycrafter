@@ -61,7 +61,7 @@ from raycrafter.core.beam_profile import weighted_mean
 from raycrafter.core.best_focus import best_focus_offset
 from raycrafter.core.cylinders import has_cylinders, x_section_state
 from raycrafter.core.fields import diverging_point_distance_mm, has_angled_beams
-from raycrafter.core.media import medium_index
+from raycrafter.core.media import image_index, medium_index
 from raycrafter.core.optic_builder import build_optic, is_afocal, objective_medium_is_wrong
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
@@ -83,6 +83,7 @@ from raycrafter.core.state import (
     is_focusing,
 )
 from raycrafter.core.stop import back_aperture_behind_mm, filled_stop
+from raycrafter.core.transmission import objective_elements
 from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog import whitebox
 
@@ -104,6 +105,7 @@ FOCUS_REACH_MM = 2000.0  # a focus further than this behind the last element is 
 MOVE_TOLERANCE_MM = 1e-6
 WALK_SHRINK = 0.5  # the beams of a scan come together if their walk shrinks to this share
 SAME_PLACE_MM = 0.01  # the least beam walk is found to within this
+IN_LIQUID_FROM = 1.05  # a lower index at the image is a gas's
 NO_GAP_MM = 1e-6  # a source gap this small is none
 # An assembly whose focal length is this many times its strongest lens's is afocal but for a
 # rounding or a little colour (#459); its lenses are looked at only past NEARLY_AFOCAL_FROM_MM.
@@ -761,13 +763,23 @@ def least_walk_plane(state: OpticalState, moving_indices: tuple[int, ...] = ()) 
 
 
 def least_walk_at_objective(state: OpticalState) -> list[KeyPlane]:
-    """``least_walk_plane`` where the objective on the bench should have its back aperture: an objective
-    from its datasheet, or an ideal lens behind others, that is the last lens; else behind the last."""
-    bending = (i for i, each in enumerate(state.elements) if _bends_scanned_beams(each))
-    last = max(bending, default=-1)
-    lens = state.elements[last] if last >= 0 else None
-    stands_last = isinstance(lens, PlacedLens) and (lens.is_objective or lens.is_ideal_thin_lens)
-    return least_walk_plane(state, (last,) if stands_last else ())
+    """``least_walk_plane`` where the objective on the bench should have its back aperture, as if it
+    were not there: one from its datasheet or an ideal lens, if it is the last lens; one that is
+    known or marked (``transmission.objective_elements``); or what focuses into a liquid. With none
+    of them, behind the last lens."""
+    bending = [i for i, each in enumerate(state.elements) if _bends_scanned_beams(each)]
+    if not bending:
+        return []
+    last = bending[-1]
+    lens = state.elements[last]
+    known = [index for index in bending if index in objective_elements(state)]
+    if isinstance(lens, PlacedLens) and (lens.is_objective or lens.is_ideal_thin_lens):
+        return least_walk_plane(state, (last,))
+    if last in known:
+        return least_walk_plane(state, tuple(known))
+    if image_index(state, state.selected_field.wavelength_nm) >= IN_LIQUID_FROM:
+        return least_walk_plane(state, lens_unit(state, last) or (last,))
+    return least_walk_plane(state)
 
 
 def scanner_planes(state: OpticalState, moving_indices: tuple[int, ...] = ()) -> list[KeyPlane]:
