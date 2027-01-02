@@ -207,10 +207,10 @@ def test_the_report_holds_every_cells_numbers_as_data():
     assert len(data["maps"]) == 2
     for each in data["maps"]:
         assert (
-            [len(view["cells"]) for view in each["views"]] == [25, 25] == [len(each["cells"])] * 2
+            [len(view["cells"]) for view in each["views"]] == [81, 81] == [len(each["cells"])] * 2
         )
         assert each["cells"][0]["head"] == "x=-5.00°, y=-5.00°"
-        assert each["views"][0]["cells"][12]["framed"]
+        assert each["views"][0]["cells"][40]["framed"]  # the middle
     own, flat = (each["cells"][0]["lines"] for each in data["maps"])
     assert own[2].endswith("waves astigmatism") and flat[2].endswith("waves defocus")
     assert card.count('class="scan-map-notes" hidden') == 1
@@ -225,7 +225,7 @@ def test_the_two_maps_are_those_of_the_bench_judged_each_way():
         assert (shown.at_own_foci, other.at_own_foci) == (starts is not False, starts is False)
         for each in (shown, other):
             state.ignore_field_curvature = each.at_own_foci
-            np.testing.assert_array_equal(each.strehl, compute_scan_map(state).strehl)
+            np.testing.assert_array_equal(each.strehl, compute_scan_map(state, 9).strehl)
 
 
 def test_what_the_error_is_made_of_adds_up_to_it():
@@ -312,7 +312,8 @@ def test_the_lines_of_a_hover_are_the_largest_few():
 def test_the_figure_and_the_comparison_page():
     figure = draw_named_plot(two_photon_cousa(), "scan_map")
     written = [text.get_text() for text in figure.axes[0].texts]
-    assert written[12] == cell_text(cousa_map(), STREHL, 2, 2)
+    assert len(written) == 81
+    assert written[40] == cell_text(cousa_map(), STREHL, 2, 2)  # the middle of both grids
     designs = [
         ComparedDesign("A", "", two_photon_cousa()),
         ComparedDesign("B", "", without_second_scanner(two_photon_cousa())),

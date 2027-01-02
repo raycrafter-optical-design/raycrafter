@@ -287,7 +287,7 @@ def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_
     assert box.is_checked() and card.locator(".scan-map-notes:visible").count() <= 1
     box.click()
     after = card.locator(".scan-cell-text").all_text_contents()
-    assert len(after) == 50 and float(after[0]) < float(before[0])
+    assert len(after) == 2 * 81 and float(after[0]) < float(before[0])
     card.locator(".scan-cell").first.hover()
     assert "waves defocus" in card.locator(".chart-tip:visible").text_content()
     box.click()
