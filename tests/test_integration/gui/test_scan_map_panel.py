@@ -275,3 +275,23 @@ def test_a_large_bow_is_pointed_out_beside_the_tick_box(window):
     assert row.warning.text() == "Bow 12 \u00b5m" and row.warning.toolTip() == "why"
     row.show_sheet(FocalSheet(0.1, 4.0, "why"))
     assert row.warning.text() == ""
+
+
+def test_a_strong_paraxial_lens_is_warned_of_beside_the_tick_box(application):
+    """On both tabs, but not with the RMS spot, which it does nothing odd to."""
+    state = galvo_pair_scan_tube_catalogue()
+    lens = OpticalModel.make_paraxial_lens(20.0, state.image_z + 2.0, 60.0)
+    state.elements.append(lens)
+    state.image_z = lens.z + 20.0
+    window = window_with(state)
+    panel = shown_map(window)
+    assert panel.own_focus.warning.text() == "Strehl reads high"
+    assert "paraxial lens" in panel.own_focus.warning.toolTip()
+    quality = window.quality_panel
+    window.show_tab(quality)
+    for view, said in (("Strehl", True), ("RMS spot", False)):
+        quality.choose(view)
+        settle(window)
+        assert (quality.own_focus.warning.text() == "Strehl reads high") is said
+    window.model.mark_saved()
+    window.close()
