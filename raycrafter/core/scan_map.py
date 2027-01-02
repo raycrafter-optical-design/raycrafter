@@ -26,6 +26,7 @@ import numpy as np
 from raycrafter import palette
 from raycrafter.core import field_names, scanners
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
+from raycrafter.core.focal_bow import FocalSheet
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.state import AnyField, BeamField, EvaluatedState, OpticalState, PlacedMirror
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text
@@ -80,6 +81,8 @@ class ScanMapResult:
         "at the evaluation plane, z = .. mm" while that is not the image plane; else "".
     notes : list of str
         What to bear in mind.
+    sheet : FocalSheet or None
+        Where field curvature and tilt are not counted, the sheet the cells' foci lie on (#646).
     """
 
     field_index: int
@@ -99,6 +102,7 @@ class ScanMapResult:
     evaluation_plane: str = ""
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
+    sheet: FocalSheet | None = None
 
     def values(self, view: str) -> np.ndarray:
         """The numbers of one of ``VIEWS``."""
@@ -214,6 +218,7 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
     for name in ("strehl", "strehl_bound", "rms_waves", "lit", "vignetted"):
         setattr(result, name, getattr(quality, name).reshape(shape))
     result.collimated = quality.collimated
+    result.sheet = quality.sheet(state)
     with_strehl = np.flatnonzero(np.isfinite(quality.strehl))
     result.notes = quality.notes(state, [lights[number] for number in with_strehl])
     return result

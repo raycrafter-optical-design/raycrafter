@@ -317,7 +317,9 @@ class SweepTools:
         light, named by airy_radius_name). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs. Light that leaves parallel has no spot: note says so
-        (get_wavefront_vs_field judges it). With scanners scan_line says which line of the scan
+        (get_wavefront_vs_field judges it). at_own_focus is not empty where each angle is judged at
+        its own best focus (set_ignore_field_curvature), and says how far those spread. With
+        scanners scan_line says which line of the scan
         it follows.
         """
         result = self.model.compute_rms_vs_field(max_angle_deg, points)
@@ -341,6 +343,7 @@ class SweepTools:
                     result.airy_radius,
                 )
             ],
+            "at_own_focus": "" if result.sheet is None else result.sheet.text,
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means no light got through.",

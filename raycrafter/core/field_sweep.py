@@ -26,6 +26,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -52,12 +53,14 @@ from raycrafter.core.beam_profile import (
 )
 from raycrafter.core.field_names import scan_line
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.focal_bow import FocalSheet, focal_sheet
 from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -71,6 +74,7 @@ from raycrafter.core.spots import (
     SpotResult,
     drawn_rays_launched,
     refit_sparse_spots,
+    rms_through_focus,
     single_airy_radius,
     spot_from_rays,
 )
@@ -80,6 +84,8 @@ from raycrafter.core.state import AnyField, BeamField, OpticalState
 DEFAULT_MAX_ANGLE_DEG = 10.0
 FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the axis
 FOOTPRINT_GRID_POINTS = 11  # x and y angles of the two-dimensional scan; odd likewise
+# Planes tried for the one at which the largest of several spots is smallest
+COMMON_FOCUS_PLACES = 401
 RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
 MAX_SWEEP_POINTS = 201
 PARALLEL_SPOT_REASON = "No spot to judge: the light leaves parallel, so see its wavefront error"
@@ -196,6 +202,8 @@ class RmsVsFieldResult:
     scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # The share of the launched rays that arrive: below 1 where ``vignetted``
     through: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    # Where field curvature and tilt are not counted: the sheet the foci lie on (#646); else None
+    sheet: FocalSheet | None = None
 
 
 @dataclass
@@ -603,6 +611,15 @@ def compute_rms_vs_field(
         )
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
+    if ignores_field_curvature(state):
+        shifts_mm = np.full(angles.size, np.nan)
+        for column in range(angles.size):  # its wavelengths share a focus
+            # One that leaves parallel has no focus to share
+            rows = [row for row in range(len(wavelengths)) if not parallel[row]]
+            those = [spots[row * angles.size + column] for row in rows]
+            shifts_mm[column], radii = smallest_common_spot(those)
+            result.rms_radius[rows, column] = radii
+        result.sheet = focal_sheet(state, shifts_mm)
     result.through = np.reshape(
         [
             spot.pattern_rays_through / drawn_rays_launched(state, light)
@@ -618,6 +635,26 @@ def compute_rms_vs_field(
             result.airy_radius[row] = airy
     result.unaimable_angles_deg = sorted({float(angles[n % angles.size]) for n in unaimable})
     return result
+
+
+def smallest_common_spot(spots: Sequence[SpotResult]) -> tuple[float, np.ndarray]:
+    """How far to move one image plane (mm) so that the largest RMS radius of several spots is
+    smallest, and their radii there (mm); NaN for a spot with no light, and for the move if none
+    has any. For a flat image; for a curved one it is as near as its slopes are those of the axis."""
+    lit = [spot for spot in spots if spot.has_light and spot.numerical_aperture > 0.0]
+    if not lit:
+        return float("nan"), np.array([spot.rms_radius for spot in spots])
+    # The square of the radius is a parabola of the move: three places give it exactly.
+    step = max(spot.depth_of_focus_mm for spot in lit)
+    squares = [rms_through_focus(spot, [-step, 0.0, step]) ** 2 for spot in lit]
+    best = []
+    for before, here, behind in squares:
+        bend = before - 2.0 * here + behind
+        best.append(0.5 * step * (before - behind) / bend if bend > 0.0 else 0.0)
+    shifts = np.linspace(min(best), max(best), COMMON_FOCUS_PLACES if len(lit) > 1 else 1)
+    largest = np.max([rms_through_focus(spot, shifts) for spot in lit], axis=0)
+    shift = float(shifts[int(np.argmin(largest))])
+    return shift, np.array([float(rms_through_focus(spot, [shift])[0]) for spot in spots])
 
 
 def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> list[bool]:

@@ -780,6 +780,8 @@ class WindowLayout(_MainWindowPart):
         self.quality_panel.settings_changed.connect(
             lambda: self.update_panel_if_shown(self.quality_panel)
         )
+        for panel in (self.quality_panel, self.scan_map_panel):
+            panel.own_focus.chosen.connect(self.ignore_field_curvature)
         self.mtf_panel.settings_changed.connect(lambda: self.update_panel_if_shown(self.mtf_panel))
         self.footprint_diagram_panel.choice_changed.connect(
             lambda: self.update_panel_if_shown(self.footprint_diagram_panel)

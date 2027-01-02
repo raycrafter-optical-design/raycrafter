@@ -48,6 +48,7 @@ from raycrafter.core.wavefront_map import OpdFanResult, WavefrontMapResult
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.core.zernike import ZernikeResult, zernike_terms, zernike_text
 from raycrafter.gui.light_sheet_plot import LightSheetPlot
+from raycrafter.gui.own_focus_row import OwnFocusRow
 from raycrafter.gui.style import (
     SquareView,
     add_legend,
@@ -350,6 +351,7 @@ class QualityVsFieldPanel(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self.own_focus = OwnFocusRow()
         self.rms_panel = RmsVsFieldPanel()
         self.wavefront_panel = WavefrontVsFieldPanel()
         self.plots = (self.rms_panel, self.wavefront_panel)
@@ -366,6 +368,7 @@ class QualityVsFieldPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         layout.addWidget(self.heading_controls)
+        layout.addWidget(self.own_focus)
         layout.addWidget(self.stack, stretch=1)
 
     @property
@@ -384,7 +387,9 @@ class QualityVsFieldPanel(QWidget):
     def refresh(self, model: OpticalModel) -> None:
         """Compute the chosen view's analysis and draw it; the other is now out of date."""
         shown = self.shown_plot()
+        self.own_focus.show_design(model.state)
         shown.refresh(model)
+        self._show_sheet()
         for plot_widget in self.plots:
             self.stale[plot_widget] = plot_widget is not shown
 
@@ -400,6 +405,13 @@ class QualityVsFieldPanel(QWidget):
         self.stack.setCurrentWidget(shown)
         if self.stale[shown]:
             self.settings_changed.emit()
+        else:
+            self._show_sheet()
+
+    def _show_sheet(self) -> None:
+        """Beside the tick box, the spread of the foci of the plot shown."""
+        result = self.shown_plot().result
+        self.own_focus.show_sheet(None if result is None else result.sheet)
 
 
 def _peak_to_valley(values: np.ndarray) -> float:

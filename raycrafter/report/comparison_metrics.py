@@ -10,8 +10,10 @@ separate evaluation plane (#283) and the Strehl ratio is the image plane's. The 
 
 from __future__ import annotations
 
+import copy
 import html
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -19,8 +21,10 @@ from raycrafter.core import availability
 from raycrafter.core.availability import collects_light
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_sweep import smallest_common_spot
 from raycrafter.core.fields import chief_ray_angle_deg
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
@@ -178,6 +182,23 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
         metrics[PRACTICE_LOW], metrics[PRACTICE_HIGH] = found.low, found.high
 
 
+def judged_alike(states: Sequence[OpticalState]) -> tuple[list[OpticalState], str]:
+    """The designs, all judged with each point at its own best focus if any of them is, as figures
+    found in different ways cannot be compared (#646); and a sentence on it, "" if none is."""
+    ignoring = [ignores_field_curvature(state) for state in states]
+    if not any(ignoring):
+        return list(states), ""
+    alike = []
+    for state in states:
+        state = copy.copy(state)
+        state.ignore_field_curvature = True
+        alike.append(state)
+    said = "Field curvature and tilt are not counted: each point is judged at its own best focus"
+    if not all(ignoring):
+        said += ", for every design here, as at least one of them is set so"
+    return alike, said + "."
+
+
 def design_metrics(state: OpticalState) -> dict[str, float]:
     """The table's numbers for one design, by row name; a number the design has none of is
     left out (an afocal system has no focal length, a design with no lens has nothing)."""
@@ -220,6 +241,9 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated and not collects:
+        if ignores_field_curvature(state):  # each field at its own best focus (#646)
+            radii = [float(smallest_common_spot([each])[1][0]) for each in spots if each.has_light]
+            spot = replace(spot, rms_radius=max(radii))
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:

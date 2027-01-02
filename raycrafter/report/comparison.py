@@ -19,9 +19,10 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import html
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 
 import numpy as np
@@ -49,6 +50,7 @@ from raycrafter.core.light_on_target import (
     says_something,
     title_text,
 )
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.plot_geometry import (
     chief_ray_angle_deg,
     collimation_text,
@@ -778,6 +780,13 @@ def _imaging_page(
     )
 
 
+def _judged_as(judged: OpticalState, state: OpticalState) -> OpticalState:
+    """``judged`` with field curvature and tilt counted or not as in ``state``."""
+    judged = copy.copy(judged)
+    judged.ignore_field_curvature = ignores_field_curvature(state)
+    return judged
+
+
 def build_comparison_html(
     designs: list[ComparedDesign],
     searched_for: str = "",
@@ -805,6 +814,13 @@ def build_comparison_html(
     """
     if not designs:
         raise ValueError("There are no designs to compare")
+    alike, judged_so = comparison_metrics.judged_alike([each.state for each in designs])
+    designs = [
+        replace(each, state=state)
+        if each.judged is None
+        else replace(each, state=state, judged=_judged_as(each.judged, state))
+        for each, state in zip(designs, alike)
+    ]
     if isinstance(scene, CollectionScene):
         return _collection_page(designs, searched_for, scene, own_notes)
     if scene is not None and all(
@@ -885,6 +901,7 @@ def build_comparison_html(
         not each.builds and each.practice is None and each.light_percent is None for each in shown
     )
     bare = [each.name for each in designs if each.figures and not each.figures.builds]
+    how_judged = f'<p class="when">{html.escape(judged_so)}</p>' if judged_so else ""
     if scene is None and not unbuilt:
         no_builds = ""
     elif bare and len(bare) < count:
@@ -906,7 +923,7 @@ def build_comparison_html(
     searched = f'<p class="when">Search: {html.escape(searched_for)}</p>' if searched_for else ""
     header = f"""<header>
     <h1>Design comparison</h1>
-    {searched}{no_builds}
+    {searched}{how_judged}{no_builds}
     <p class="when">Generated {generated} by RayCrafter. Rays at focus show each design's largest field
     angle; the other single-field plots show its selected field. Click a row's title to fold the row
     away, a plot to see it large.</p>

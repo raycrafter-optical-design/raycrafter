@@ -34,6 +34,7 @@ def parabolas():
     model.add_instrument("parabolic_scan_engine", {})  # with its ideal scan lens
     state = model.state
     state = replace(state, fields=[replace(each, diameter_mm=8.0) for each in state.fields])
+    state.ignore_field_curvature = False  # a flat focal plane
     set_tolerances(state, included_tolerances=["tilt_deg", "turn_deg"])
     return state
 

@@ -35,7 +35,7 @@ import numpy as np
 
 from raycrafter.core.pupil_wave import PEAK_SEARCH_AIRY_RADII, PupilWave
 from raycrafter.core.scanners import has_scanners
-from raycrafter.core.state import OpticalState
+from raycrafter.core.state import EvaluatedState, OpticalState
 
 # The search for the brightest focus, where the smallest RMS wavefront error leaves less than this
 # Strehl ratio; above it the two are the same to 0.003.
@@ -82,7 +82,9 @@ def ignores_field_curvature(state: OpticalState) -> bool:
     """True if each point of this design's field is judged at its own best focus: as the user
     chose, else where a mirror scans."""
     if state.ignore_field_curvature is None:
-        return has_scanners(state)
+        # A design cut off at its evaluation plane is judged as the whole of it is
+        whole = state.whole_design if isinstance(state, EvaluatedState) else None
+        return has_scanners(whole or state)
     return state.ignore_field_curvature
 
 
@@ -107,6 +109,14 @@ def best_common_focus_mm(waves: Sequence[PupilWave]) -> float:
     shifts = np.linspace(low, high, COMMON_FOCUS_TRIALS)
     variance = a[:, None] + 2.0 * b[:, None] * shifts + c[:, None] * shifts**2
     return float(shifts[np.argmin(variance.max(axis=0))])
+
+
+def moved_with_rays(wave: PupilWave, shift_mm: float) -> PupilWave:
+    """``PupilWave.refocused`` with the places the rays land at moved too, which the bound on a
+    Strehl ratio is taken from (``strehl_bound.strehl_upper_bound``)."""
+    cosine_n = np.sqrt(wave.image_index**2 - wave.cosine_l**2 - wave.cosine_m**2)
+    slopes = np.column_stack([wave.cosine_l, wave.cosine_m]) / cosine_n[:, None]
+    return replace(wave.refocused(shift_mm), image_mm=wave.image_mm + shift_mm * slopes)
 
 
 def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:

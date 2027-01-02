@@ -49,8 +49,12 @@ def judged():
     return result
 
 
-def on_paper(bench: OpticalState):
-    return judge(MIRROR_RELAY, VALUES, bench, in_practice=False).design
+def on_paper(bench: OpticalState, **values):
+    return judge(MIRROR_RELAY, {**VALUES, **values}, bench, in_practice=False).design
+
+
+def copy_on_a_flat_plane(state: OpticalState) -> OpticalState:
+    return replace(state, ignore_field_curvature=False)
 
 
 def lens_at(z: float) -> PlacedLens:
@@ -104,7 +108,7 @@ def test_its_builds_are_those_of_the_full_tolerance_analysis(judged):
         assert strehl_of_build(state, grid, errors) == pytest.approx(full, abs=5e-3)
     # Judged all round the axis, as lenses are, it would be hopeless with no error at all
     assert 0.8 < judged.design.value < 0.97
-    everywhere = tolerancing.field_grid(state, [790.0])
+    everywhere = tolerancing.field_grid(copy_on_a_flat_plane(state), [790.0])
     assert strehl_of_build(state, everywhere, {}).min() < 0.05
 
 
@@ -119,7 +123,12 @@ def test_a_scan_in_the_parabolas_plane_is_not_flattered(engine):
     """There the light does not leave parallel; the good direction must not be judged instead."""
     engine.elements[0].turn_deg += 90.0
     with pytest.raises(ValueError, match="makes the light parallel"):
-        on_paper(engine)
+        on_paper(engine, flat_field=True)
+    # With a tilted focal plane allowed (#646) it is a relay, of a poor image far out of flat
+    design = on_paper(engine)
+    assert design.value < 0.5
+    (shift,) = [fact.value for fact in design.facts if fact.name == "Focus shifts by"]
+    assert float(shift.split()[0]) > 50.0
 
 
 def test_with_no_scanner_in_front_the_note_says_what_was_assumed(engine):
@@ -157,11 +166,18 @@ def test_other_searches_say_that_it_is_the_curved_mirrors(engine, search):
 def test_the_comparison_page_shows_what_its_errors_cost(judged):
     """The page judged it in every direction, where it is worth nothing in some, so that no error cost it
     anything; and it left out the turn about the axis, which costs the most."""
-    errors = SingleErrors(judged.bench, [790.0], parallel=False)
+    errors = SingleErrors(copy_on_a_flat_plane(judged.bench), [790.0], parallel=False)
     assert errors.designed > 0.99
     worst = errors.costs()[0]
     assert (worst.kind, worst.part) == ("turn", "Parabola 1")
     assert worst.lost > 0.05
+    # Without what only tilts the focal plane, the turn costs no more than the tilts
+    own = {
+        (each.kind, each.part): each.lost
+        for each in SingleErrors(judged.bench, [790.0], parallel=False).costs()
+    }
+    assert own["turn", "Parabola 1"] < worst.lost
+    assert own["tilt", "Parabola 1"] > 0.05
 
 
 def test_a_relay_of_parabolas_is_judged_after_both_alignments(engine):

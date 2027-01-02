@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -56,6 +57,7 @@ NUMBER_WIDTH_PX = 104
 TEXT_WIDTH_PX = 150
 CHOICE_PADDING_PX = 46  # a drop-down's edges and arrow, beside its longest text
 ROW_HEIGHT_PX = 30
+JOINED_WIDTH_PX = 34
 SCROLL_BAR_PX = 12
 WIDEST_FORM_PX = 640
 FORM_WIDTH_PX = 548
@@ -233,7 +235,9 @@ class _BoxWidget:
             button.setCheckable(True)
             place = "first" if number == 0 else "last" if number == len(choices) - 1 else "middle"
             button.setProperty("position", place)
-            button.setFixedSize(34, BOX_HEIGHT_PX)
+            button.setMinimumWidth(JOINED_WIDTH_PX)  # of one digit; words take what they need
+            button.setFixedHeight(BOX_HEIGHT_PX)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
             button.setAutoDefault(False)
             group.addButton(button, number)
             row.addWidget(button)

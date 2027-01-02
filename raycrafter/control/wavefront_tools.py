@@ -172,8 +172,10 @@ class WavefrontTools:
         and in it a value for each angle of across; light is "all", "cut" (part of it cut off) or
         "none". 0.8 or more is diffraction limited; strehl_bound is as in get_psf. The grid is even,
         not the design's fields, points (odd; 5 or 9) cells each way; 9 takes a few seconds. Focus
-        first (autofocus). collimated and notes are as in get_wavefront_vs_field. note says why
-        there is no map: it needs two scanners that move the beam in different directions.
+        first (autofocus), unless each cell is judged at its own best focus, as with scanners by
+        itself (set_ignore_field_curvature): notes then say how far those spread. collimated and
+        notes are as in get_wavefront_vs_field. note says why there is no map: it needs two
+        scanners that move the beam in different directions.
         get_plot("scan_map") draws it.
         """
         result = self.model.compute_scan_map(points)
@@ -264,7 +266,9 @@ class WavefrontTools:
 
         The selected field is swung from 0 to max_angle_deg (as for get_footprint). A Strehl
         ratio of 0.8 or more is diffraction limited; strehl_bound is as in get_psf (null where
-        the Strehl ratio is worked out). Focus first (autofocus). With a
+        the Strehl ratio is worked out). Focus first (autofocus), unless each angle is judged at its
+        own best focus, as with scanners by itself (set_ignore_field_curvature): notes then say how
+        far those spread. With a
         collimated output (collimated is true; nothing to focus) each wavefront is compared
         with a plane wave. notes name a part whose edge cuts the light far from the pupil at
         some of the angles: the Strehl ratio leaves out the diffraction there. With scanners only

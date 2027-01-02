@@ -354,6 +354,12 @@ class AnalysisTabControl(_MainWindowPart):
         if not self.is_dragging():
             panel.refresh(self.model)
 
+    def ignore_field_curvature(self, ignore: bool) -> None:
+        """Judge the design with each point at its own best focus, or all on one plane (#646): an
+        edit of the design, which everything that judges it goes by."""
+        self.model.set_ignore_field_curvature(ignore)
+        self.request_update()
+
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""
         if self.is_in_front(panel):

@@ -47,7 +47,13 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import add_legend, label_axes_inside, plot_choices, style_plot
+from raycrafter.gui.style import (
+    add_legend,
+    label_axes_inside,
+    notes_tooltip,
+    plot_choices,
+    style_plot,
+)
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -164,6 +170,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         style_plot(self, "field angle (deg)", "RMS spot radius (µm)")
         plot = self.getPlotItem()
         self.legend = add_legend(plot, offset=(5, 5))
+        self.result: RmsVsFieldResult | None = None
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -171,6 +178,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
 
     def show_result(self, result: RmsVsFieldResult) -> None:
         """Draw the curves; with nothing to sweep, the title says why."""
+        self.result = result
         plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
@@ -208,7 +216,9 @@ class RmsVsFieldPanel(pg.PlotWidget):
         plot.setTitle(None)
         line = result.scan_line or field_name(result.field_index)
         plot.setLabel("bottom", with_scan_line(result.angle_label, line))
-        self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+        notes = [] if result.sheet is None else [result.sheet.text]
+        unaimable = unaimable_sweep_text(result.unaimable_angles_deg)
+        self.setToolTip(notes_tooltip([*notes, *([unaimable] if unaimable else [])]))
 
 
 class VignettingPanel(pg.PlotWidget):

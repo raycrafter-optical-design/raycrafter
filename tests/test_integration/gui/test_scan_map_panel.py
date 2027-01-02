@@ -13,6 +13,7 @@ from raycrafter.core.examples import (
     parabolic_scan_engine,
     two_photon_cousa,
 )
+from raycrafter.core.focal_bow import FocalSheet
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_map import RMS_WAVEFRONT, STREHL, cell_text
 from raycrafter.gui import scan_map_panel
@@ -167,6 +168,7 @@ def shown_map(window):
 
 def test_the_map_is_of_the_evaluation_plane(application):
     window = window_with(two_photon_cousa())
+    window.model.set_ignore_field_curvature(False)  # else the plane makes no difference
     panel = shown_map(window)
     focused = texts(panel)[12]
     window.model.set_evaluation_plane(window.model.state.image_z - 0.01)
@@ -219,3 +221,36 @@ def test_choosing_another_position_of_the_scan_works_nothing_out(window):
     assert panel.job.busy
     wait_for(panel)
     assert "1 mm beam" in title(panel)
+
+
+def test_the_tick_box_is_one_setting_for_the_map_the_curves_and_the_design(window):
+    """Ticked by itself as mirrors scan; a click is the user's choice, and can be undone (#646)."""
+    shown_map(window)
+    panel, quality = window.scan_map_panel, window.quality_panel
+    assert panel.own_focus.box.isChecked() and panel.result.sheet is not None
+    assert window.model.state.ignore_field_curvature is None
+    own = panel.result.rms_waves
+
+    panel.own_focus.box.click()
+    settle(window)
+    wait_for(panel)
+    assert panel.result.sheet is None
+    assert window.model.state.ignore_field_curvature is False
+    assert (own <= panel.result.rms_waves + 1e-4).all()
+    assert panel.own_focus.warning.text() == ""
+    quality.refresh(window.model)
+    assert not quality.own_focus.box.isChecked() and quality.shown_plot().result.sheet is None
+
+    window.undo()
+    settle(window)
+    wait_for(panel)
+    assert panel.result.sheet is not None
+    assert window.model.state.ignore_field_curvature is None and panel.own_focus.box.isChecked()
+
+
+def test_a_large_bow_is_pointed_out_beside_the_tick_box(window):
+    row = window.quality_panel.own_focus
+    row.show_sheet(FocalSheet(0.3, 12.4, "why"))
+    assert row.warning.text() == "Bow 12 \u00b5m" and row.warning.toolTip() == "why"
+    row.show_sheet(FocalSheet(0.1, 4.0, "why"))
+    assert row.warning.text() == ""

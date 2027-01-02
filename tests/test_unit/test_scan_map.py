@@ -78,6 +78,7 @@ def lopsided_relay(max_angle_deg: float = 2.0) -> OpticalState:
 def test_each_cell_is_what_a_field_at_its_angles_gives():
     """Every cell, both signs of both angles, against the PSF of a design with that one field."""
     state = lopsided_relay()
+    state.ignore_field_curvature = False  # as the PSF is: on the plane
     result = compute_scan_map(state)
     assert (result.across_name, result.up_name) == ("x", "y")
     for turned in (result.rms_waves[::-1], result.rms_waves[:, ::-1]):
@@ -230,6 +231,7 @@ def test_with_several_beams_the_title_says_which():
 def test_the_map_is_of_the_evaluation_plane_while_it_is_separate():
     """Given the design itself, as the window and the comparison page give it (#645's review)."""
     model = model_of(two_photon_cousa())
+    model.state.ignore_field_curvature = False  # else the plane makes no difference
     model.state.selected_field_index = [
         light.scan_angles_deg for light in model.state.fields
     ].index((0.0, 0.0))
@@ -253,8 +255,10 @@ def test_with_the_plane_in_front_of_the_second_scanner_there_is_no_map():
     assert reason == NO_MAP_REASON + ", both in front of the evaluation plane"
 
 
-def test_steep_cells_are_traced_a_few_at_a_time_with_the_same_numbers(monkeypatch):
-    state = lopsided_relay(5.0)
+@pytest.mark.parametrize("own_focus", [False, True])
+def test_steep_cells_are_traced_a_few_at_a_time_with_the_same_numbers(monkeypatch, own_focus):
+    state = lopsided_relay(14.0 if own_focus else 5.0)  # steep at their own foci too
+    state.ignore_field_curvature = own_focus
     traced = []
     original = wavefront_results.trace_wavefronts
 
@@ -263,6 +267,8 @@ def test_steep_cells_are_traced_a_few_at_a_time_with_the_same_numbers(monkeypatc
         return original(state, lights, samples, **options)
 
     monkeypatch.setattr(wavefront_results, "trace_wavefronts", counted)
+    if own_focus:  # far fewer are
+        monkeypatch.setattr(wavefront_results, "FINE_FIELDS_AT_ONCE", 1)
     batched = compute_scan_map(state)
     assert len(traced) > 1
     assert all(count <= wavefront_results.FINE_FIELDS_AT_ONCE for _samples, count in traced)

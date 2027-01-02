@@ -39,6 +39,7 @@ from raycrafter.core.scan_map import (
     top_of_scale,
 )
 from raycrafter.gui.bar_controls import page_row
+from raycrafter.gui.own_focus_row import OwnFocusRow
 from raycrafter.gui.star_panels import PicturePanel
 from raycrafter.gui.style import notes_tooltip, plot_choices
 
@@ -59,6 +60,8 @@ class ScanMapPanel(PicturePanel):
         plot = self.plot_widget.getPlotItem()
         plot.showGrid(x=False, y=False)
         self.view_buttons, self.grid_buttons = QButtonGroup(self), QButtonGroup(self)
+        self.own_focus = OwnFocusRow()
+        self.layout().insertWidget(1, self.own_focus)  # over the map
         row = page_row(self.controls)
         row.addWidget(plot_choices(self.view_buttons, VIEWS))
         row.addWidget(plot_choices(self.grid_buttons, GRID_NAMES))
@@ -97,6 +100,7 @@ class ScanMapPanel(PicturePanel):
         """Work out the design's map on a thread; it is drawn when it comes. Every position of the
         scan has the same map, so choosing another asks for nothing new."""
         size = self.grid_size
+        self.own_focus.show_design(model.state)
         state = copy.copy(model.state)
         state.selected_field_index = same_map_field_index(state)
         self.request(state, lambda state: compute_scan_map(state, size), "scan_map", size)
@@ -104,6 +108,7 @@ class ScanMapPanel(PicturePanel):
     def _on_finished(self, result: object) -> None:
         if isinstance(result, Exception):  # nothing may bring the map before back
             self.result, self.texts = None, []
+            self.own_focus.show_sheet(None)
             self.notes.setToolTip("")
             self.notes.show_notes([])
         super()._on_finished(result)
@@ -111,6 +116,7 @@ class ScanMapPanel(PicturePanel):
     def show_result(self, result: ScanMapResult) -> None:
         """Draw a map; with none, the title says why."""
         self.result = result
+        self.own_focus.show_sheet(result.sheet)
         self.redraw()
 
     def redraw(self) -> None:

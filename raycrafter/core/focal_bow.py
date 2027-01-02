@@ -12,6 +12,15 @@ form is assumed: ``OBJECTIVE_MM``, ``TUBE_LENS_MM``, and water. It has no Qt cod
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
+import numpy as np
+
+from raycrafter.core.pupil_wave import PERFECT_LENS_FOCAL_LENGTH_MM
+from raycrafter.core.scanners import has_scanners
+from raycrafter.core.state import EvaluatedState, OpticalState
+from raycrafter.core.transmission import objective_elements
+
 OBJECTIVE_MM = 15.0
 TUBE_LENS_MM = 200.0
 WATER_INDEX = 1.33
@@ -38,3 +47,72 @@ def bow_words(bow_um: float, objective_mm: float = OBJECTIVE_MM, assumed: bool =
         lens = f"your objective of {objective_mm:g} mm"
     large = "LARGE: " if is_large(bow_um) else ""
     return f"{large}about {bow_um:.1f} \u00b5m at the sample in water, with {lens}"
+
+
+@dataclass(frozen=True)
+class FocalSheet:
+    """The curved or tilted sheet that a design's foci lie on, where each point is judged at its own.
+
+    Attributes
+    ----------
+    bow_mm : float
+        From the nearest focus to the farthest, along the axis at the image; NaN for light that
+        leaves parallel, which has none.
+    at_sample_um : float
+        The same at the sample; NaN where no mirror scans, as the image may be anything's.
+    text : str
+        Both in a sentence, with what was assumed.
+    """
+
+    bow_mm: float
+    at_sample_um: float
+    text: str
+
+    @property
+    def is_large(self) -> bool:
+        """Whether to point it out even to those who do not mind a curved focal plane."""
+        return is_large(self.at_sample_um)
+
+
+def focal_sheet(
+    state: OpticalState, shifts_mm: np.ndarray, collimated: bool = False
+) -> FocalSheet | None:
+    """The sheet through the best foci of several fields, None with fewer than two.
+
+    Parameters
+    ----------
+    state : OpticalState
+        The bench: with an objective on it the image is the sample itself.
+    shifts_mm : numpy.ndarray
+        Each field's own focus from the image plane (``FocusedPoint.shift_mm``); NaN for none.
+    collimated : bool
+        True if the light leaves parallel and was judged behind a perfect lens. It is then taken to
+        go straight into an objective.
+    """
+    found = np.asarray(shifts_mm, dtype=float)
+    found = found[np.isfinite(found)]
+    if found.size < 2:
+        return None
+    bow_mm = float(np.ptp(found))
+    start = "Field curvature and tilt not counted: each point is judged at its own best focus"
+    whole = (state.whole_design if isinstance(state, EvaluatedState) else None) or state
+    if not has_scanners(whole):
+        if collimated:
+            return FocalSheet(float("nan"), float("nan"), start)
+        return FocalSheet(
+            bow_mm, float("nan"), f"{start}. These span {bow_mm:.3g} mm along the axis"
+        )
+    if collimated:
+        at_sample = at_sample_um(bow_mm, PERFECT_LENS_FOCAL_LENGTH_MM)
+        text = f"{start}. These span {bow_words(at_sample)}"
+        return FocalSheet(float("nan"), at_sample, text)
+    if objective_elements(state):
+        at_sample = 1000.0 * bow_mm
+        large = "LARGE: " if is_large(at_sample) else ""
+        return FocalSheet(bow_mm, at_sample, f"{start}. These span {large}{at_sample:.1f} \u00b5m")
+    at_sample = at_sample_um(bow_mm)
+    text = (
+        f"{start}. These span {bow_mm:.3g} mm at the image, {bow_words(at_sample)} "
+        f"and a tube lens of {TUBE_LENS_MM:g} mm"
+    )
+    return FocalSheet(bow_mm, at_sample, text)
