@@ -49,6 +49,7 @@ from raycrafter.report.ray_diagram_figures import (
     fitted_z_range,
     optical_axis_lines,
 )
+from raycrafter.report.scan_fields import angle_text
 
 TRACED_RAYS = 61  # across each beam, of which the edges and the middle are drawn
 STOPPED_ALPHA = 0.35  # of the edge of a beam that is cut off on the way
@@ -211,10 +212,3 @@ def _title(axes, view: ScanView) -> None:
         )
         width_pt = label.get_window_extent(renderer).width * 72.0 / axes.figure.dpi
         along_pt += width_pt + (TITLE_GAP_PT if weight == "bold" else ANGLE_GAP_PT)
-
-
-def angle_text(angle_deg: float) -> str:
-    """A scan angle as the title names it: "\u221210\u00b0", "0\u00b0", "+10\u00b0"."""
-    if abs(angle_deg) < 5e-4:
-        return "0\u00b0"
-    return f"{'+' if angle_deg > 0.0 else chr(0x2212)}{abs(angle_deg):.3g}\u00b0"

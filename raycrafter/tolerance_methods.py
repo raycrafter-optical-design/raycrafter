@@ -60,7 +60,9 @@ class ToleranceMethods:
         ``decentre_mm``, ``tilt_deg``, ``gap_mm`` (the mounting tolerances),
         ``compensator_gaps`` (element indices), ``auto_pick_gap``,
         ``included_tolerances``, ``monte_carlo_builds``, ``seed``, ``wavelengths_nm``,
-        ``strehl_drop``, the source's placing, ``source_decentre_mm``, ``source_tilt_deg``
+        ``strehl_drop``, how far mirrors' angles are left off after coarse and after fine
+        alignment (``mirror_coarse_tilt_deg``, ``mirror_fine_tilt_deg``), the source's
+        placing, ``source_decentre_mm``, ``source_tilt_deg``
         and ``source_gap_mm``, and the tilt of a mirror that sends the light back,
         ``return_mirror_tilt_deg`` (see ``raycrafter.core.tolerances.set_tolerances``). Returns
         ``tolerances()``.

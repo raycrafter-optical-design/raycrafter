@@ -10,6 +10,7 @@ the objective selected (``keeping_selection``).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING
 from raycrafter.core import instruments
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import AutomaticFieldLimit
+from raycrafter.core.placement import light_goes_to_sample_at
 from raycrafter.core.state import AnyElement, PlacedLens
 from raycrafter.gui.tool_palette import Tool
 
@@ -45,13 +47,28 @@ class ObjectiveActions:
         self.selected_id: str | None = None  # the ``element_id`` of the one the drawer changes
         self.reselecting = False  # True while a redraw clears the selection to make it again
         self.panel.objective_changed.connect(self.on_objective_changed)
+        self.window.side_view.ghost_turned.connect(self.on_ghost_turned)
 
     def start_placement(self) -> None:
         """A ghost of an objective with the drawer's values follows the pointer."""
         self.selected_id = None
         self.panel.note_label.setText("to be placed")
-        self.panel.show_objective(self.next_objective)
-        self.tools._replace_placement([self.window.model.make_objective(self.next_objective)])
+        # The way it will face behind what is on the bench; the ghost turns where that is not so
+        to_sample = light_goes_to_sample_at(self.window.model.state, math.inf)
+        self.panel.show_objective(self.next_objective, to_sample)
+        self.tools._replace_placement(
+            [self.window.model.make_objective(self.next_objective, to_sample=to_sample)]
+        )
+
+    def on_ghost_turned(self) -> None:
+        """The ghost faces the other way than before: so does the diagram, and the hint says it."""
+        ghost = self.window.side_view.placement
+        if self.tools.tool != Tool.ADD_OBJECTIVE or ghost is None:
+            return
+        lens = ghost.elements[0]
+        assert isinstance(lens, PlacedLens)  # the tool's own ghost
+        self.panel.show_side(lens.flipped)
+        self.window.show_placement_hint(lens.name)
 
     def selected(self) -> tuple[int, PlacedLens] | None:
         """The selected element's index and itself if it is a datasheet objective (and not an
@@ -82,9 +99,9 @@ class ObjectiveActions:
         assert lens.objective is not None  # as selected found
         self.panel.note_label.setText(lens.name)
         if lens.element_id == self.selected_id:  # selected again after a redraw of the design
-            self.panel.follow(lens.objective)  # keeps what is being typed
+            self.panel.follow(lens.objective, lens.flipped)  # keeps what is being typed
         else:
-            self.panel.show_objective(lens.objective)
+            self.panel.show_objective(lens.objective, lens.flipped)
         self.selected_id = lens.element_id
         window.show_in_bottom_right(self.panel)
 
@@ -96,7 +113,7 @@ class ObjectiveActions:
         lens = selected[1]
         assert lens.objective is not None  # as selected found
         self.panel.note_label.setText(lens.name)
-        self.panel.follow(lens.objective)
+        self.panel.follow(lens.objective, lens.flipped)
 
     @contextmanager
     def keeping_selection(self) -> Iterator[None]:
@@ -133,8 +150,12 @@ class ObjectiveActions:
             self.next_objective = objective
             ghost = window.side_view.placement
             if ghost is not None:
-                new_lens = window.model.make_objective(objective, ghost.elements[0].z)
-                window.side_view.update_ghost_elements([new_lens])  # cheap: no new placement
+                old_lens = ghost.elements[0]
+                assert isinstance(old_lens, PlacedLens)  # the tool's own ghost
+                new_lens = window.model.make_objective(
+                    objective, old_lens.z, to_sample=old_lens.flipped
+                )
+                window.side_view.replace_ghost_as_it_faces(new_lens)  # cheap: no new placement
                 window.show_placement_hint(new_lens.name)
             return
         selected = self.selected()

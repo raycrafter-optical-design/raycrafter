@@ -42,11 +42,13 @@ from raycrafter.core.element_drawing import (
     mirror_size_text,
     mirror_turn_text,
     normal_mirror_text,
+    objective_side_text,
 )
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_title
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_apertures import input_stop_diameter_mm
-from raycrafter.core.plot_geometry import field_name, field_position_text
+from raycrafter.core.plot_geometry import field_position_text
 from raycrafter.core.polarisation_plates import axis_text
 from raycrafter.core.state import (
     AnyElement,
@@ -182,6 +184,8 @@ def element_rows(
         if isinstance(element, PlacedLens) and element.is_black_box:
             # which way round a box faces matters more than that it is "flipped" (#299)
             details.append(black_box_side_text(element) or "")
+        elif isinstance(element, PlacedLens) and element.is_objective:
+            details.append(objective_side_text(element) or "")
         elif places is not None and places.is_return(index):
             pass  # that it is met from behind is said
         elif isinstance(element, PlacedLens) and element.flipped:
@@ -221,7 +225,7 @@ def field_rows(state: OpticalState) -> list[tuple[str, int, list[str]]]:
         details = f"{where}, {light.wavelength_nm:g} nm" + (
             ", selected" if index == state.selected_field_index else ""
         )
-        rows.append((FIELD, index, [str(index), field_name(index), "", details]))
+        rows.append((FIELD, index, [str(index), field_title(state, index), "", details]))
     return rows
 
 

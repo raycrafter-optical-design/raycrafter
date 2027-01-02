@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-from raycrafter.core import obstructions, wavefront
+from raycrafter.core import obstructions, own_focus, wavefront
 from raycrafter.core.beam_profile import airy_name, airy_note, airy_scale
 from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.pupil_wave import (
@@ -70,16 +70,6 @@ VANES_NOTE = "Spider vanes' diffraction spikes lie beyond this picture"
 
 # The Strehl ratio refocused is shown beside the one of the light as it is where they differ by more.
 REFOCUSED_DIFFERENCE = 0.01
-# The search for the brightest focus (``_brightest_moves``), where the smallest RMS wavefront error
-# leaves less than this Strehl ratio; above it the two are the same to 0.003.
-SMALL_ABERRATIONS_STREHL = 0.8
-# It looks this many times the RMS error left there to either side, in defocus of that RMS (strong
-# spherical aberration is brightest up to 3.9 times away, W020 = 0 or -2 W040), in steps of ...
-FOCUS_SEARCH_RMS = 4.0
-FOCUS_STEP_WAVES_RMS = 0.07  # a quarter of a wave of defocus at the rim
-FOCUS_CLOSER_LOOKS = 3
-EQUAL_FOCI_SHARE = 0.01  # peaks this near the brightest count as equal to it
-FOCUS_SEARCH_PIXELS = 33  # across ``PEAK_SEARCH_AIRY_RADII`` either side
 # Below this Strehl ratio the light is broken into rings or lobes, and the width of the brightest
 # says nothing of the whole: no width is given.
 SMALLEST_STREHL_WITH_WIDTH = 0.1
@@ -272,7 +262,7 @@ def _add_refocused(wave: PupilWave, far: FarField, strehl: float) -> None:
     add(moves_mm)
     if not strehls:
         return
-    if strehls[-1] < SMALL_ABERRATIONS_STREHL:
+    if strehls[-1] < own_focus.SMALL_ABERRATIONS_STREHL:
         add(_brightest_moves(wave, moves_mm, rms_left_waves))
     best = int(np.argmax(strehls))
     far.strehl_refocused = float(strehls[best])
@@ -332,9 +322,9 @@ def _brightest_along(
     wave: PupilWave, moves_mm: np.ndarray, way: np.ndarray, rms_waves: float
 ) -> np.ndarray:
     """``moves_mm`` plus the multiple of ``way`` that makes the peak brightest, by looking every
-    ``FOCUS_STEP_WAVES_RMS`` and then more closely round the best. It sums over every second ray
+    ``own_focus.FOCUS_STEP_WAVES_RMS`` and then more closely round the best. It sums over every second ray
     of the grid each way where those still follow the phase."""
-    start = _thinned(_with_planes_moved(wave, moves_mm))
+    start = own_focus.thinned(_with_planes_moved(wave, moves_mm))
     squares = 0.5 * (way[0] * start.cosine_l**2 + way[1] * start.cosine_m**2)
     error = start.without_tilt(squares) / wave.wavelength_mm
     waves_per_mm = float(np.sqrt(np.average(error**2, weights=start.amplitude)))
@@ -342,47 +332,23 @@ def _brightest_along(
         return moves_mm
     centre_x, centre_y = start.psf_centre_mm()
     half_width = PEAK_SEARCH_AIRY_RADII * wave.airy_radius_mm
-    offsets = np.linspace(-half_width, half_width, FOCUS_SEARCH_PIXELS)
+    offsets = np.linspace(-half_width, half_width, own_focus.FOCUS_SEARCH_PIXELS)
     wave_number = 2.0 * np.pi / wave.wavelength_mm
     along_x = np.exp(1j * wave_number * np.outer(start.cosine_l, centre_x + offsets))
     along_y = np.exp(1j * wave_number * np.outer(start.cosine_m, centre_y + offsets))
     light = start.psf_ray_weights * np.exp(1j * wave_number * start.phase_mm)
 
-    def brightest(moved_mm: float) -> float:
-        waves = light * np.exp(-1j * wave_number * moved_mm * squares)
-        return float(np.abs((along_y * waves[:, None]).T @ along_x).max())
+    def brightest(places_mm: np.ndarray) -> np.ndarray:
+        turned = [light * np.exp(-1j * wave_number * place * squares) for place in places_mm]
+        return np.array([np.abs((along_y * waves[:, None]).T @ along_x).max() for waves in turned])
 
-    step = FOCUS_STEP_WAVES_RMS / waves_per_mm
-    steps = max(2, math.ceil(FOCUS_SEARCH_RMS * rms_waves / FOCUS_STEP_WAVES_RMS))
-    places = step * np.arange(-steps, steps + 1)
-    peaks = np.array([brightest(place) for place in places])
-    # Strong spherical aberration has two equal foci, one either side: the one nearer the light
-    # as it is, so that a dragged gap does not make the answer jump from one to the other.
-    as_good = places[peaks >= (1.0 - EQUAL_FOCI_SHARE) * peaks.max()]
-    best = float(as_good[np.argmin([np.linalg.norm(moves_mm + place * way) for place in as_good])])
-    for _look in range(FOCUS_CLOSER_LOOKS):
-        step /= 3.0
-        places = best + step * np.arange(-3, 4)
-        best = float(places[int(np.argmax([brightest(place) for place in places]))])
-    return moves_mm + best * way
-
-
-def _thinned(wave: PupilWave) -> PupilWave:
-    """Every second row and column of the grid of rays, if they are close enough to follow the
-    phase (``PupilWave.is_resolved``); else the wave. For searches: without the quadrature."""
-    kept = (wave.row % 2 == 0) & (wave.column % 2 == 0)
-    if np.count_nonzero(kept) < 3:
-        return wave
-    each = {
-        name: values[kept]
-        for name in ("phase_mm", "cosine_l", "cosine_m", "pupil_x", "pupil_y", "amplitude")
-        + ("open_share", "side_share")
-        if (values := getattr(wave, name)).size
-    }
-    thin = replace(
-        wave, row=wave.row[kept] // 2, column=wave.column[kept] // 2, quadrature=None, **each
+    best = own_focus.brightest_place(
+        brightest,
+        own_focus.FOCUS_STEP_WAVES_RMS / waves_per_mm,
+        own_focus.search_steps(rms_waves),
+        lambda places: np.linalg.norm(moves_mm + np.outer(places, way), axis=1),
     )
-    return thin if thin.is_resolved else wave
+    return moves_mm + best * way
 
 
 def _full_widths_mm(
@@ -481,9 +447,10 @@ def picture_scale(result: PsfResult) -> PictureScale:
 def refocused_text(result: PsfResult) -> str:
     """The Strehl ratio refocused where it is worth showing, e.g. " (0.998 refocused)"; else ""."""
     far = result.far_field
-    if far is None or not far.differs_refocused(result.strehl):
+    refocused = result.strehl_refocused if far is None else far.strehl_refocused
+    if not refocused - result.strehl > REFOCUSED_DIFFERENCE:  # NaN is not either
         return ""
-    return f" ({far.strehl_refocused:.3f} refocused)"
+    return f" ({refocused:.3f} refocused)"
 
 
 def far_field_text(result: PsfResult) -> str:

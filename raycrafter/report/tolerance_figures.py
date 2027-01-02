@@ -22,6 +22,7 @@ DIFFRACTION_LIMITED_STREHL = 0.8
 LEAST_HISTOGRAM_WIDTH_MM = 0.5  # of the shim's changes
 COMPENSATED = palette.TANGENTIAL
 REFOCUS_ONLY = palette.SAGITTAL
+FINE_ALIGNMENT = palette.IMAGE
 DESIGN = palette.AIRY
 
 
@@ -32,7 +33,11 @@ def draw_yield(result: ToleranceResult) -> Figure:
     )
     monte_carlo = result.monte_carlo
     assert monte_carlo is not None  # the report draws this only with a Monte Carlo
-    curves = [(monte_carlo.worst_strehl, COMPENSATED, "-", "with compensators")]
+    fine = result.fine_alignment
+    label = "with compensators" if fine is None else "coarse alignment only"
+    curves = [(monte_carlo.worst_strehl, COMPENSATED, "-", label)]
+    if fine is not None:
+        curves.append((fine.worst_strehl, FINE_ALIGNMENT, "-.", "fine alignment"))
     if monte_carlo.refocus_only_worst_strehl is not None:
         curves.append((monte_carlo.refocus_only_worst_strehl, REFOCUS_ONLY, "--", "refocus only"))
     lowest = DIFFRACTION_LIMITED_STREHL

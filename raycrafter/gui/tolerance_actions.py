@@ -45,21 +45,28 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
 from raycrafter.core import return_pass
-from raycrafter.core.assembly_errors import bodies
+from raycrafter.core.assembly_errors import bodies, sealed_bodies
 from raycrafter.core.bench_tolerances import LIGHT, PARALLEL, judged_by, starting_errors
 from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
+from raycrafter.core.own_focus import (
+    IGNORE_CURVATURE,
+    IGNORE_CURVATURE_TIP,
+    ignores_field_curvature,
+)
 from raycrafter.core.state import PlacedLens, state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
     NOT_APPLICABLE_BASES,
     compensator_gap_indices,
+    has_aligned_mirrors,
     is_objective,
     return_mirror_tolerances,
     source_name,
     source_tolerances,
 )
 from raycrafter.core.tolerancing import default_wavelength_nm, tolerancing_unavailable_reason
+from raycrafter.gui import style
 from raycrafter.gui.bar_controls import drop_down, number_box
 from raycrafter.gui.light_tolerance_dialog import LightToleranceDialog
 from raycrafter.gui.scrolling_dialog import ScrollingDialog, form_between
@@ -181,7 +188,7 @@ class ToleranceDialog(ScrollingDialog):
         self.tilt = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
         self.tilt.setValue(tolerances.tilt_deg * 60.0)
         self.tilt.setToolTip(
-            "The most each lens or mirror may be tipped in its holder, in arcminutes (1′ = 1/60°)"
+            "The most each lens may be tipped in its holder, in arcminutes (1′ = 1/60°)"
         )
         self.gap = number_box(BOX_WIDTH_PX, (0.0, 10.0), 3, " mm")
         self.gap.setValue(tolerances.gap_mm)
@@ -225,9 +232,9 @@ class ToleranceDialog(ScrollingDialog):
             self.objective.setToolTip(
                 "How far your objective may be off the axis, in its own mount"
             )
-        # Shown only for a design with an assembly of lenses
+        # Shown only for a design with an assembly of lenses that the user put together
         self.assemblies: QComboBox | None = None
-        if bodies(model.state):
+        if len(bodies(model.state)) > len(sealed_bodies(model.state)):
             self.assemblies = drop_down(MOUNT_WIDTH_PX)
             self.assemblies.addItem("Each lens is off on its own", False)
             self.assemblies.addItem("Each assembly is off as one body", True)
@@ -246,6 +253,20 @@ class ToleranceDialog(ScrollingDialog):
                 "How far the mirror that sends the light back may be turned, in "
                 f"arcminutes ({mirror.basis['tilt_deg']})"
             )
+        # What each alignment leaves of the mirrors' angles (#642), for a design with mirrors
+        self.mirror_coarse: QDoubleSpinBox | None = None
+        self.mirror_fine: QDoubleSpinBox | None = None
+        self.saved_fine_deg = tolerances.mirror_fine_tilt_deg
+        if has_aligned_mirrors(model.state):
+            self.mirror_coarse = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
+            self.mirror_coarse.setValue(tolerances.mirror_coarse_tilt_deg * 60.0)
+            self.mirror_coarse.setToolTip("Mirror angles left after coarse alignment only")
+        if self.mirror_coarse is not None and not is_parallel:  # those have one result
+            self.mirror_fine = number_box(BOX_WIDTH_PX, (0.0, 600.0), 1, " ′")
+            self.mirror_fine.setValue(tolerances.mirror_fine_tilt_deg * 60.0)
+            self.mirror_fine.setToolTip("Mirror angles left after fine alignment")
+            self.mirror_fine.setMaximum(self.mirror_coarse.value())
+            self.mirror_coarse.valueChanged.connect(self.mirror_fine.setMaximum)
         self.shim = drop_down(SHIM_WIDTH_PX)
         self.shim.addItem("Pick the best gap", AUTO_PICK)
         self.shim.addItem("Refocus only", REFOCUS_ONLY)
@@ -307,6 +328,10 @@ class ToleranceDialog(ScrollingDialog):
         self.seed.setToolTip(
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
+        # How the design is judged everywhere (#646), not only here
+        self.own_focus = style.check_box(IGNORE_CURVATURE)
+        self.own_focus.setChecked(ignores_field_curvature(state))
+        self.own_focus.setToolTip(IGNORE_CURVATURE_TIP)
         intro = QLabel(
             "How far off each part may be when it is built. Choose how the lenses are held, or type "
             "your own numbers, then press Run."
@@ -315,7 +340,9 @@ class ToleranceDialog(ScrollingDialog):
         note = QLabel(
             "Each lens also has its vendor's manufacturing tolerances (focal length, centre "
             "thickness, wedge), and a cylindrical lens a turn. Mirrors and scanners are taken as "
-            "placed as well as the lenses. Set any per part from a script or an AI agent. "
+            "placed as well as the lenses, but for their angles: results are given for coarse and for "
+            "fine alignment. Finer may be possible, depending on skill and equipment (e.g. a "
+            "wavefront sensor). Set any per part from a script or an AI agent. "
             "The report is saved beside the design file."
         )
         note.setWordWrap(True)
@@ -337,6 +364,10 @@ class ToleranceDialog(ScrollingDialog):
             layout.addRow("Objective: max decentre", self.objective)
         if self.assemblies is not None:
             layout.addRow("Assemblies", self.assemblies)
+        if self.mirror_coarse is not None:
+            layout.addRow("Mirrors, coarse alignment only: max tilt", self.mirror_coarse)
+        if self.mirror_fine is not None:
+            layout.addRow("Mirrors, fine alignment: max tilt", self.mirror_fine)
         if self.return_mirror_tilt is not None:
             layout.addRow("Return mirror: max tilt", self.return_mirror_tilt)
         layout.addRow(f"{source}: max decentre", self.source_decentre)
@@ -351,6 +382,7 @@ class ToleranceDialog(ScrollingDialog):
         else:
             layout.addRow("Adjust after assembly", self.shim)
             layout.addRow("Wavelength judged", self.wavelengths)
+            layout.addRow("Focal plane", self.own_focus)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
         self.lay_out(form_between(intro, layout, note), buttons)
@@ -404,6 +436,13 @@ class ToleranceDialog(ScrollingDialog):
             settings["objective_decentre_mm"] = self.objective.value() / 1000.0
         if self.assemblies is not None:
             settings["assemblies_as_one"] = bool(self.assemblies.currentData())
+        if self.mirror_coarse is not None:
+            coarse_deg = self.mirror_coarse.value() / 60.0
+            settings["mirror_coarse_tilt_deg"] = coarse_deg
+            if self.mirror_fine is None:  # not asked for here, but never the coarser of the two
+                settings["mirror_fine_tilt_deg"] = min(self.saved_fine_deg, coarse_deg)
+        if self.mirror_fine is not None:
+            settings["mirror_fine_tilt_deg"] = self.mirror_fine.value() / 60.0
         if self.return_mirror_tilt is not None:
             settings["return_mirror_tilt_deg"] = self.return_mirror_tilt.value() / 60.0
         return settings
@@ -484,8 +523,15 @@ class ToleranceActions:
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings()
+        ignore = dialog.own_focus.isChecked()
+        # Unless the user changes the tick, the choice stays with the design's own rule
+        judged_anew = kind != PARALLEL and ignore != ignores_field_curvature(model.state)
+        if judged_anew:
+            model.set_ignore_field_curvature(ignore)
         if self._differs(settings):
             model.set_tolerances(**settings)
+            judged_anew = True
+        if judged_anew:
             self.window.request_update()  # recorded as an undo step, and marks it unsaved
         self.start(dialog.with_monte_carlo)
 
@@ -642,6 +688,10 @@ class ToleranceActions:
                 != tolerances.return_mirror_tilt_deg,
                 settings.get("objective_decentre_mm", tolerances.objective_decentre_mm)
                 != tolerances.objective_decentre_mm,
+                any(
+                    settings.get(name, getattr(tolerances, name)) != getattr(tolerances, name)
+                    for name in ("mirror_coarse_tilt_deg", "mirror_fine_tilt_deg")
+                ),
                 settings.get("assemblies_as_one", tolerances.assemblies_as_one)
                 != tolerances.assemblies_as_one,
             )

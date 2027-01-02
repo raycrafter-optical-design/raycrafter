@@ -58,15 +58,31 @@ function show() {
   box.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
+  const bench = new THREE.Group();  // everything drawn: turned as one when the bench lies down
+  scene.add(bench);
   const parts = [];  // each scene object with the drawings made of it
   for (const item of data.objects) {
     const drawings = drawingsOf(item);
-    scene.add(...drawings);
+    bench.add(...drawings);
     parts.push({ item, drawings });
   }
-  const bounds = new THREE.Box3().setFromObject(scene);
-  const centre = bounds.getCenter(new THREE.Vector3());
-  const size = bounds.getSize(new THREE.Vector3());
+  const bounds = new THREE.Box3();
+  const centre = new THREE.Vector3();
+  const size = new THREE.Vector3();
+
+  // A design folded upwards is laid on its side in the 3D view, a quarter turn about the optical
+  // axis, so that its length runs across the page (core/scene_camera.py, to_view); the named
+  // views show it upright.
+  let lying = false;
+  function layDown(lies) {
+    lying = lies;
+    bench.rotation.x = lies ? -Math.PI / 2 : 0;
+    bench.updateMatrixWorld(true);
+    bounds.setFromObject(bench);
+    bounds.getCenter(centre);
+    bounds.getSize(size);
+  }
+  layDown(data.opening_view_lies);
 
   const camera = new THREE.PerspectiveCamera();
   camera.up.set(0, 0, 1);
@@ -80,9 +96,25 @@ function show() {
   let chosenView = '3D';
   controls.addEventListener('start', () => { chosenView = null; });
 
+  // A section cut: everything beyond the slider's position across the bench (its x) is clipped.
+  // Of a bench lying down that is the vertical, cut from the top, where the camera looks from.
+  const cut = document.getElementById('section-cut');
+  const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+  function applyCut() {
+    if (!cut) return;
+    const share = Number(cut.value) / 100;
+    renderer.clippingPlanes = share >= 1 ? [] : [plane];
+    const axis = lying ? 'z' : 'y';
+    plane.normal.set(0, lying ? 0 : -1, lying ? -1 : 0);
+    plane.constant = bounds.min[axis] + share * (bounds.max[axis] - bounds.min[axis]);
+    render();
+  }
+
   // Look from one of the standard views, as far away as it takes to see the whole bounding box.
   function setView(name) {
     chosenView = name;
+    layDown(name === '3D' && data.opening_view_lies);
+    applyCut();
     const [azimuth, elevation] = data.views[name].map(THREE.MathUtils.degToRad);
     const limit = THREE.MathUtils.degToRad(MAX_ELEVATION_DEG);
     const height = Math.min(elevation, limit);
@@ -120,6 +152,7 @@ function show() {
   function saveCamera() {
     sessionStorage.setItem(CAMERA_KEY, JSON.stringify({
       view: chosenView, position: camera.position.toArray(), target: controls.target.toArray(),
+      lying,
     }));
   }
 
@@ -132,6 +165,8 @@ function show() {
       return;
     }
     chosenView = null;
+    layDown(Boolean(saved.lying));
+    applyCut();
     camera.position.fromArray(saved.position);
     controls.target.fromArray(saved.target);
     controls.update();
@@ -162,15 +197,6 @@ function show() {
   });
   window.addEventListener('raycrafter:fields', applyVisibility);
 
-  // A section cut: everything beyond the slider's position across the bench (its x) is clipped.
-  const cut = document.getElementById('section-cut');
-  const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
-  function applyCut() {
-    const share = Number(cut.value) / 100;
-    renderer.clippingPlanes = share >= 1 ? [] : [plane];
-    plane.constant = bounds.min.y + share * (bounds.max.y - bounds.min.y);
-    render();
-  }
   if (cut) cut.addEventListener('input', applyCut);
 
   const snapshot = document.getElementById('snapshot');

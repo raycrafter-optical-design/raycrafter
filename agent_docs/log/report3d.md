@@ -169,3 +169,19 @@ W: Rob wanted the Seidel terms in the chart; a toggle keeps mm for the Zemax com
 N: see log/files.md "Files over the ~1000-line limit that grew with the obstruction".
 261229 D: one page a kind of search, leading with builds; imaging plots stay side by side at the end (#622, Rob).
 261229 D: "Perfect alignment" for "as designed", "Scanner position adjusted" (Rob).
+
+### 261231 Scan points are not listed one by one in the design report
+D: a bench that scans names its fields by scan angles ("Scan −10°, +5°"), picks them from a grid laid out as the scan, and says the light and the extremes once each (`r.scan_fields`). Rob agreed.
+W: 25 equal beams, "Field 0" to "Field 24", took up the bar, the ray diagram and the footprint diagram and said little.
+
+### 261231 Report cards two to a row, low, and without the detail beside the plot
+D: the cards of a section fill its rows, heights are capped, figures are cropped to what is drawn. Field curvature is always zeroed on the axial focus, the distance to the image plane said in words. The footprint card has no legend or Zemax summary (the window, exports and `Bench.plot` keep them), the field of view no list of image positions. Rob's requests.
+W: lone and full-width plots took far more page than they said; an offset of the image plane hid the curvature.
+
+### 261231 The tolerance verdict comes first, with the gap to shim boxed on top (Rob)
+D: "In plain terms" is the first card, before "What was checked". Must do is one box for the gap to shim, then a table with a row per part (each error's limit, what was assumed), not a paragraph per error; what else to expect is a line each.
+W: ten like paragraphs in a third of the page hid the shim, the one step that matters most.
+
+### 270102 What takes long in the live report comes after it, from a process of its own (#649)
+D: the page asks for the card by a key of what matters to it; asking starts the work, a change of key kills its process; it is put into the page with no reload. Rob allowed a button instead, which was not needed.
+W: a thread in the report's own process could not be stopped cleanly and would slow the next report. Ending the process after each card frees up to 800 MB, for about 2 s of starting it again.

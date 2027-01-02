@@ -216,6 +216,7 @@ def test_field_curvature_against_scan_angle(turn_deg):
 
 def test_rms_footprint_vignetting_and_wavefront_against_scan_angle():
     scanned, tilted = _focusing()
+    scanned.ignore_field_curvature = False  # as the tilted beams are judged
     rms_scan, rms_tilt = compute_rms_vs_field(scanned), compute_rms_vs_field(tilted)
     np.testing.assert_allclose(rms_scan.rms_radius, rms_tilt.rms_radius, rtol=1e-6)
     assert rms_scan.rms_radius[0, -1] != pytest.approx(rms_scan.rms_radius[0, 0], rel=0.1)
@@ -501,6 +502,7 @@ def test_every_analysis_of_one_field_traces_its_scan_angle(name):
     not what it gives on the axis."""
     analysis = SINGLE_FIELD_ANALYSES[name]
     scanned, tilted = _focusing()
+    scanned.ignore_field_curvature = False  # as the one without a scanner is judged
     on_axis = copy.deepcopy(scanned)
     on_axis.selected_field_index = 1  # the scan at 0
     by_scan, by_tilt, at_rest = analysis(scanned), analysis(tilted), analysis(on_axis)

@@ -21,6 +21,7 @@ from raycrafter.core.element_drawing import (
     black_box_side_text,
     lens_label_text,
     mirror_text,
+    objective_side_text,
     scanner_hover_text,
 )
 from raycrafter.core.fold_mirrors import hole_radius_mm, is_mirror_hole
@@ -280,6 +281,8 @@ class SideViewHover(_SideViewPart):
             text += f" · {DISCONTINUED}"
         if isinstance(element, PlacedLens) and element.is_black_box:  # which way round (#299)
             text += f" · {black_box_side_text(element)}"
+        if isinstance(element, PlacedLens) and element.is_objective:  # (#648)
+            text += f" · {objective_side_text(element)}"
         if return_pass.return_of(state, self.hovered_index) is not None:
             text += " · again, on the way back"
         if element.is_stop:

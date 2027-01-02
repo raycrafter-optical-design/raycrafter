@@ -232,7 +232,7 @@ def test_the_3d_view_is_fitted_to_the_drawing_area_it_ends_up_with(application):
 
     import numpy as np
 
-    from raycrafter.gui.view_3d import FIT_MARGIN, fitting_distance, to_view
+    from raycrafter.core.scene_camera import FIT_MARGIN, fitting_distance, to_view
 
     window = shown_window(application)
     window.docked.show_view(DockedView.VIEW_3D)

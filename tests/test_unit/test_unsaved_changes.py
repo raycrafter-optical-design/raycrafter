@@ -71,3 +71,33 @@ def test_new_and_load_count_as_saved(tmp_path):
     model.add_lens("AC254-050-A")
     model.new_design()
     assert not model.has_unsaved_changes()
+
+
+def test_switching_designs_is_not_an_unsaved_change_but_an_edit_in_either_is(tmp_path):
+    model = OpticalModel()
+    model.add_named_design("First")
+    model.add_lens("AC254-050-A")
+    model.add_named_design("Second")
+    model.save_project(tmp_path / "two.raycrafter")
+    for name in ("First", "Second", "First"):
+        model.choose_named_design(name)
+        assert not model.has_unsaved_changes(), name
+
+    model.state.image_z += 5.0
+    assert model.has_unsaved_changes()
+    model.choose_named_design("Second")  # the edit is kept in the design that was left
+    assert model.has_unsaved_changes()
+    model.save_project()
+    assert not model.has_unsaved_changes()
+
+
+def test_leaving_a_saved_bench_that_is_no_design_is_an_unsaved_change(tmp_path):
+    """Saving again would lose it: only the file has it."""
+    model = OpticalModel()
+    model.add_named_design("Only")
+    model.replace_bench(OpticalModel().state)
+    model.add_lens("AC254-050-A")
+    model.save_project(tmp_path / "loose.raycrafter")
+    assert model.current_design() is None and not model.has_unsaved_changes()
+    model.choose_named_design("Only")
+    assert model.has_unsaved_changes()

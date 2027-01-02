@@ -1,8 +1,8 @@
 # optics: building the OL system, launching and tracing rays, fields
 
 ## Scope
-`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
-`c.fields` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
+`c.optic_builder` `c.optic_apertures` `c.ray_launch` `c.field_launch` `c.stop_aiming` `c.compiled_trace` `c.work_sharing` `c.sharing_worker` `c.aim_memory` `c.aiming` `c.aim_maps` `c.light_guide` `c.beam_profile`
+`c.fields` `c.field_names` `c.all_fields` `c.field_colours` `c.prescription` `c.materials` `c.glass_catalogues` `c.model_glass`
 `c.perturbation` `c.plate_tilt` `c.black_box` `c.black_box_inverse` `c.interaction_paraxial` `c.black_box_notes`
 `c.aberrated_lens` `c.aberrated_lens_fit` `c.objective` `c.objective_field_limit` `c.objective_design` `c.sct_design` `c.hubble_design` `c.diesel2p_design`
 `c.objective_optiland` `c.mirror_optiland` `c.off_axis_parabola` `c.scanners` `c.scanner_optiland` `c.cylinders`
@@ -72,19 +72,27 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `TracedRays`), `opd_mm`, `trace_rays`, `acceptance_share`. Abbe sine condition: exit position
   P = Y + n f (L, M); output collimated, tan(alpha) = |Y| / (n' f). Frame: object focal plane
   z = 0, principal plane z = n f, so a validation script calls `AplanaticObjective.trace` on
-  its own rays and `opd_mm` for the wavefront. Object side only at infinite conjugate; not
-  flippable, not a stop (its stop is its back aperture). `c.objective_field_limit`:
+  its own rays and `opd_mm` for the wavefront. Not a stop (its stop is its back aperture).
+  Turned round (`PlacedLens.flipped`, `is_objective_to_sample`, #648): parallel light to a sample n f behind it, n
+  the gap's; `accepts_to_sample` has the limits, the back aperture then in front (`stop.back_aperture_behind_mm` < 0),
+  the field limit asked of the ray travelled backwards. Collimated light in only (converging: paraxially right).
+  In a medium it is not made for (`optic_builder.objective_medium_is_wrong`) the light goes in the datasheet's index up to
+  the flat front face (`AplanaticObjective.front_behind_plane_mm`) and is refracted there: the focus stays outside the
+  housing, WD n' / n from it, with the spherical aberration. Its rays are then recorded at the front; `turned_at` keeps
+  where they turned, which `c.analysis._with_turn_in_objective` adds to the drawn rays. `c.objective_field_limit`:
   `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`,
   `AutomaticFieldLimit` (the default of a new objective from the GUI, tools and API; the core
   dataclass's own default is None). Read `AplanaticObjective.applied_field_limit`, not
   `field_limit`, wherever the limit's numbers are needed.
   `c.objective_optiland`: `AplanaticInteractionModel` (OL `BaseInteractionModel` on a sphere of
   radius -n f; adds the Debye plane-path correction n (rho - P.u) to OL's path so the OPD is
-  the plane's: 0 on axis, tilt and piston only per field), `give_objective`. `c.optic_builder`
+  the plane's: 0 on axis, tilt and piston only per field), `give_objective`; turned round `ObjectiveToSample`
+  (`SineThinLens` with the limits, a flat paraxial surface at the principal plane), `give_objective_to_sample`. `c.optic_builder`
   puts it on a paraxial-typed surface carrying f, so OL's paraxial tools see an ideal lens, with
   the datasheet's n in front of it (`paraxial_matrix`, `c.interaction_paraxial`, #363);
   `c.ideal_lens_path` leaves it out (its path is already right). The `PlacedLens` is paraxial
-  (`objective` payload, `is_objective`); `c.placement.make_objective`, `set_objective`.
+  (`objective` payload, `is_objective`); `c.placement.make_objective` (`to_sample`), `set_objective`,
+  `light_goes_to_sample_at` (how a new one faces: beams, and a lens or mirror in front). Tests: `test_objective_to_sample`.
 - `c.mirror_optiland` (#373): a curved mirror traced unfolded. `UnfoldedMirrorModel` (OL
   `BaseInteractionModel` on a conic of OL radius -`radius_mm`, in air): reflects at the real face,
   then mirrors the ray through the vertex plane (z, N -> -z, -N); `give_curved_mirror` also makes the
@@ -145,7 +153,15 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   (`check_may_scan`, `check_design_may_scan`, `check_may_add_or_remove`, `fields_sharing`,
   `check_field_count`: `MAX_ANGLE_COUNT` 11, `MAX_FIELD_COUNT` 100).
   Beams only (#487): `check_design_may_scan` also refuses object points / a phantom; `fields.set_finite_object(True)`, `set_light_guide` and `set_tissue_phantom` refuse with scanners (`check_light_may_change`, `BEAMS_ONLY_REASON`); `check_may_set` / `sets_value` refuse a nonzero beam angle or offset (`SCAN_SET_ATTRIBUTES`; 0 allowed) in `fields.set_field_value`, ZMX both ways in `c.zmx_scanner` (files.md),
-  `ray_angles_by_mirror`, `scan_label` ("scan QS7X-AG 2.5°, GVS011 -5°": element names; the fast axis `fast_number`, bench.md). `MirrorScan` also has `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
+  `ray_angles_by_mirror`; the fast axis `fast_number`, bench.md. What a scan position is called: `c.field_names`. `MirrorScan` also has `part` (catalogue scanner, `c.scanner_parts`, bench.md; `check_part_limit` caps its angle, `set_scan` refuses stopping it or changing its part). OM `set_mirror_scan`, `set_scan_pattern`.
+- `c.field_names` (#645): the one place that names flds. `field_name` "Field 1" (the number alone: agents, core sentences, legends);
+  `field_title` "Field 1: x=-10.00°, y=0.00°" (the window's lists and titles; + the wavelength if several), `titled` joins it to what a plot says;
+  `scan_line` "x swept, y at -10.00°" (which line a sweep follows: `scan_line` of every sweep's result, set by its compute; `with_scan_line` puts it after an axis label).
+  `axis_names`: x and y are the directions the beam moves in, unfolded; the mirrors' names where two move it the same way or one is over `NEAR_AXIS_DEG` (30) from both.
+  `axis_signs`: on x and y, + is the beam moving to +x / +y, whatever the sign of the angle as set (`scan_angles_deg`; a galvo pair's second mirror goes to -y); under a mirror's name as set. Map axes too. Sweeps trace
+  the angle as set; `swept_backwards` makes their line say "x swept towards -x".
+  `named_angles`: each scanner's name with a fld's angle there, sign included, for all of these; drops the angles of scanners behind the evaluation plane (`cut_off` leaves them in the flds).
+  The report's words (`r.scan_fields`: "X scan swung, Y scan at −10°") are made from the same functions.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial
   `PlacedLens` with `aberrations` (`c.state.LensAberrations`: `full_field_deg`, W040 W131 W222
   W220 W311 in um; None = plain). `AberratedThinLens` (OL's `ThinLensInteractionModel` subclass,
@@ -260,6 +276,15 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `MAX_KEPT_MAPS`; chief rays of other optics dropped. `Aim.launch_again` starts only the rays aimed
   last time from the last solution; one that was not is aimed as a fresh launch would (evaluation#318
   Job 32), at most 12 steps while dragged. Near the edge of what can reach the stop, which rays are found can still depend on the start.
+- `c.work_sharing` (#644): `in_order(function, context, items)` inside `between_cores()` shares items between worker
+  processes (`c.sharing_worker`), results in the items' order and the same as without. Used by every `find_...` search,
+  `own_design_adapter.judge` and `run_tolerance_analysis` (they are decorated); by `simulated_builds`, `expander_as_built`,
+  `all_triples`, the lists and swaps of `relay_lists`, `advise_designs` (with an `AdviceFor`), the errors, limits and builds of
+  `tolerance_analyses`, `adjustments`, `tolerance_adjustments`. To share more: a function at the top of a module, `(context, item) -> result`, both picklable, that changes
+  nothing outside (what a build notes comes back with its result: `ScannerSetter.notes`), 50 ms an item or more. Never split a
+  batch of rays by the number of workers: the last digits change with the size of a batch. Workers: fast cores - 1, by free
+  memory (`MEMORY_EACH`; a container's limits count), `RAYCRAFTER_CORES` overrides; tests have 1. They run only the code the
+  parent runs (`made_with_now`), at a low priority; `stop` ends a wait. Tests `test_work_sharing`.
 - `c.compiled_trace`: rays traced in numba. **Trace a design with `trace_through`, never `optic.surfaces.trace`** (0.15 ms+ of Python a
   surface): same rays and records on every surface, OPD too, seen-through rims included. `trace_in_turn`: a surface at a step, no records
   (`c.ray_losses`). Many rays are shared out between threads (`_parts`). Where only their ends are wanted: `CompiledTrace` (to the

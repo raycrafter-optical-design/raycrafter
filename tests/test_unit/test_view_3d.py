@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from raycrafter.core.scene import STANDARD_VIEWS
-from raycrafter.gui.view_3d import FIELD_OF_VIEW_DEG, FIT_MARGIN, fitting_distance, to_view
+from raycrafter.core.scene_camera import FIELD_OF_VIEW_DEG, FIT_MARGIN, fitting_distance, to_view
 
 
 def test_the_axis_runs_across_the_view_and_y_is_up():

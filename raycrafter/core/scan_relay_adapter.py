@@ -56,7 +56,14 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE, fill_words, profile_of
+from raycrafter.core.search_forms import (
+    LARGEST_BOW,
+    PULSE,
+    fill_words,
+    largest_bow_of,
+    must_be_flat,
+    profile_of,
+)
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -66,6 +73,12 @@ from raycrafter.core.search_report import (
     ReportedDesign,
     SearchReport,
     SearchResult,
+)
+from raycrafter.core.search_scanners import (
+    furthest_deg,
+    mirror_width_of,
+    scanner_hints,
+    scanner_problem,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import (
@@ -129,27 +142,27 @@ def joined_form(to_mirror: bool = False) -> SearchForm:
             simple_mm = usual_mm / LONGEST_SHARE
             goal = "next mirror" if onto_mirror(values) else "objective"
             words["longest"] = f"scanner to {goal}; two simple lenses take {simple_mm:.0f} mm"
-        if values["scanner"]:
-            widest_mm = widest_beam_mm(find_scanner(values["scanner"]), angle_at_mirror_deg(values))
-            words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
-            words["beam"] = fill_words(values) + too_wide
+        words |= scanner_hints(values, angle_at_mirror_deg(values), fill_words(values))
         if onto_mirror(values) and values["next_mirror"] != PLAIN:
             widest_mm = widest_beam_mm(find_scanner(values["next_mirror"]), 0.0)
-            words["next"] += f"; takes {widest_mm:.1f} mm"
+            words["next"] += (
+                f"; TOO WIDE for this mirror, which takes {widest_mm:.1f} mm"
+                if values["next_mm"] > widest_mm
+                else f"; this mirror takes up to {widest_mm:.1f} mm"
+            )
         return words
 
     def problem(values: Values) -> tuple[str, str]:
         if values["scanner"]:
-            mirrors = find_scanner(values["scanner"]).mirrors
-            furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
-            if angle_at_mirror_deg(values) > furthest_deg + 1e-6:
+            most_deg = furthest_deg(values["scanner"])
+            if angle_at_mirror_deg(values) > most_deg + 1e-6:
                 row = FIELD if by_objective(values) else ANGLE
                 return row, (
                     f"Needs \u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror; this scanner "
-                    f"turns the light at most {furthest_deg:g}\u00b0"
+                    f"turns the light at most {most_deg:g}\u00b0"
                 )
-        return form.problem(values)
+        row, why = scanner_problem(values, request_of(values))
+        return (row, why) if row else form.problem(values)
 
     return with_engine_check(
         replace(form, hints=hints, problem=problem),
@@ -177,7 +190,10 @@ def request_of(values: Values) -> RelayRequest:
         back_aperture_mm=light_goes_onto_mm(values),
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,
         objective_focal_mm=objective_focal_mm(values) if by_objective(values) else None,
+        flat_field=must_be_flat(values),
+        largest_bow_um=largest_bow_of(values),
         scanner=values["scanner"] or None,
+        mirror_width_mm=mirror_width_of(values),
         field_deg=angle_at_mirror_deg(values),
         beam_diameter_mm=values["beam_mm"],
         beam_profile=profile_of(values),
@@ -548,6 +564,9 @@ def _facts(design: FoundDesign, request: RelayRequest) -> list[Fact]:
         facts.append(
             Fact("Focus shifts by", depths, "middle to edge of the scan; within 1 is sharp")
         )
+    if design.bow_um is not None:
+        bow = f"{design.bow_um:.1f} \u00b5m"
+        facts.append(Fact("Focal plane bows by", bow, design.bow_sentence))
     apart = f"{relay.lateral_colour_airy:.1f} Airy radii"
     facts.append(Fact("Colours apart at the edge", apart, "in the focus, at full scan"))
     return facts
@@ -562,6 +581,8 @@ def _advice(request: RelayRequest) -> list[Advice]:
     ]
     if request.gdd_limit_fs2 is not None:
         advice.insert(0, (PULSE, "Allow the pulses to be stretched more."))
+    if request.largest_bow_um is not None:
+        advice.insert(0, (LARGEST_BOW, "Allow a larger bow."))
     if request.most_lenses < 6:
         advice.insert(0, ("lenses", "Allow more lenses."))
     if not request.any_coating:

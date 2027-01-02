@@ -20,6 +20,8 @@ dependencies = [
   "pyqtgraph>=0.14",
   "pyopengl>=3.1.7",
   "markdown>=3.5",
+  # Free memory and cores, for how many processes to share slow work between (core.work_sharing).
+  "psutil>=5.9",
   # The iPython prompt in the window (gui.ipython_console): a console widget and its kernel.
   "qtconsole>=5.6",
   "ipykernel>=6.29",

@@ -140,8 +140,6 @@ def test_what_an_objective_cannot_do_is_refused():
         bench.set_stop(info.index)
     with pytest.raises(ValueError, match="ZMX"):
         bench.save_zmx("/nonexistent/never_written.zmx")
-    with pytest.raises(ValueError, match="turned round"):
-        bench.flip_lens(info.index)
     bench.add_paraxial_lens(100.0)
     assert OBJECTIVE_REASON in str(bench.seidel())
 

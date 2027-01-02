@@ -254,6 +254,14 @@ def element_stamp(lens: PlacedLens) -> BoxStamp | None:
     return objective_stamp(lens) or black_box_stamp(lens) or cylinder_stamp(lens)
 
 
+def objective_side_text(lens: PlacedLens) -> str | None:
+    """Which way the light goes through a datasheet objective, for a tag or a table; None for any
+    other lens (#648)."""
+    if not lens.is_objective:
+        return None
+    return "light goes to the sample" if lens.flipped else "light comes from the sample"
+
+
 def cylinder_text(lens: PlacedLens) -> str:
     """Which way a cylindrical lens has its power (#365): "cyl y" for power in the y-z section
     the side view shows, "cyl x" for none in it (``cylinders.power_axis``). "" for any other
@@ -284,7 +292,7 @@ def objective_stamp(lens: PlacedLens) -> BoxStamp | None:
         f"f {objective.focal_length_mm:g} mm  NA {objective.numerical_aperture:g}",
         0.5 * (shape.front_z + shape.back_z),
         0.0,
-        shape.back_z - shape.front_z,
+        shape.end_z - shape.start_z,
         2.0 * shape.barrel_radius,
     )
 
@@ -462,15 +470,13 @@ def _box_body_outline(lens: PlacedLens) -> LensOutline:
 OBJECTIVE_SHOULDER = 0.4
 OBJECTIVE_BARREL_OVER_PUPIL = 1.2  # the barrel's radius over the back aperture's
 OBJECTIVE_FRONT_MIN_OVER_BARREL = 0.15  # the front face is at least this fraction of the barrel
-# The front is drawn at this fraction of the longest working distance the NA allows, where the
-# datasheet gives none.
-OBJECTIVE_UNSTATED_WORKING_DISTANCE = 0.25
 
 
 @dataclass(frozen=True)
 class ObjectiveShape:
-    """Where a datasheet objective is drawn (mm): the front face and the barrel's start, the
-    back aperture's plane, and the radius of the front face and of the barrel."""
+    """Where a datasheet objective is drawn (mm): the front face (towards the sample) and the
+    barrel's start, the back aperture's plane, and the radius of the front face and of the barrel.
+    The front is at the larger z where the light goes to the sample (#648)."""
 
     front_z: float
     shoulder_z: float
@@ -478,18 +484,27 @@ class ObjectiveShape:
     front_radius: float
     barrel_radius: float
 
+    @property
+    def start_z(self) -> float:
+        """Where the light comes to the body: the smaller z of its two ends."""
+        return min(self.front_z, self.back_z)
+
+    @property
+    def end_z(self) -> float:
+        """Where the light leaves the body: the larger z of its two ends."""
+        return max(self.front_z, self.back_z)
+
 
 def objective_shape(lens: PlacedLens) -> ObjectiveShape:
     """How a datasheet objective is drawn (``ObjectiveShape``): the front is at the working
-    distance from the object plane (``n f`` in front of the lens), the front face is as wide as
-    the NA cone is there and at least a visible tip."""
+    distance from the object plane (``n f`` in front of the lens, or behind it if turned round), the
+    front face is as wide as the NA cone is there and at least a visible tip."""
     objective = lens.objective
     assert objective is not None
-    working_distance = objective.working_distance_mm
-    if working_distance is None:
-        working_distance = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
-    front_z = lens.z - objective.object_sphere_radius_mm + working_distance
-    back_z = lens.z + objective.pupil_plane_distance_mm
+    working_distance = objective.drawn_working_distance_mm
+    to_back = -1.0 if lens.flipped else 1.0  # the way along z from the sample to the back aperture
+    front_z = lens.z - to_back * objective.front_behind_plane_mm
+    back_z = lens.z + to_back * objective.pupil_plane_distance_mm
     barrel_radius = OBJECTIVE_BARREL_OVER_PUPIL * objective.back_aperture_diameter_mm / 2.0
     sin_theta = objective.sin_theta_max
     cone_radius = working_distance * sin_theta / math.sqrt(1.0 - sin_theta**2)
@@ -510,7 +525,13 @@ def _objective_outline(lens: PlacedLens) -> LensOutline:
     outline_y = np.concatenate([half_widths, -half_widths[::-1]])
     closed = (np.append(outline_z, outline_z[0]), np.append(outline_y, outline_y[0]))
     lines = [closed, (np.full(2, shape.shoulder_z), np.array([-1.0, 1.0]) * shape.barrel_radius)]
-    return LensOutline([closed], lines)
+    assert lens.objective is not None
+    open_radius = lens.objective.back_aperture_diameter_mm / 2.0
+    blades = [
+        (np.full(2, shape.back_z), side * np.array([open_radius, shape.barrel_radius]))
+        for side in (1.0, -1.0)
+    ]
+    return LensOutline([closed], lines, blades=blades)
 
 
 def _glass_body(
@@ -570,8 +591,12 @@ def gap_outline(
 
 def face_z(element: AnyElement, heights: np.ndarray, at_back: bool) -> np.ndarray:
     """z (mm) of an element's back or front face at these heights; flat beyond its rim, and
-    flat for an aperture, a mirror or a paraxial lens."""
+    flat for an aperture, a mirror or a paraxial lens. Of a datasheet objective: the end of its
+    drawn body."""
     vertex_z = element.back_z if at_back else element.z
+    if isinstance(element, PlacedLens) and element.is_objective:
+        shape = objective_shape(element)
+        return np.full_like(heights, shape.end_z if at_back else shape.start_z)
     if isinstance(element, PlacedLens):
         element = side_section(element)  # a cylinder's y-z section (#365)
     if not isinstance(element, PlacedLens):

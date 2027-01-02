@@ -28,6 +28,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
     def start_scan_lens_search(
         focal_length_mm: float,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float = 4.0,
         wavelengths_nm: list[float] | None = None,
@@ -60,6 +61,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: dict | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens made of 2 to 5 catalogue lenses (Thorlabs, Edmund Optics) with an
@@ -69,11 +72,12 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
 
         Needed: only focal_length_mm. Check with the user the rest of the light, which starts at
         a two-photon microscope with an 8 kHz resonant scanner: scanner (a part number of
-        list_scanners, for its largest scan angle; null: give field_deg); field_deg, the largest
+        list_scanners, for its largest scan angle; null: give field_deg and, if known,
+        mirror_width_mm, the width of its mirror as the beam sees it at 45 degrees); field_deg, the largest
         angle of the beam to the axis, half the optical scan angle peak to peak (13 for the
         CRS 8 kHz); beam_diameter_mm, the collimated beam at the scan mirror (4);
         wavelengths_nm (920, 980, 1040), used one at a time, the focus set for each, unless
-        colours_together is true (then one flat image plane serves all and lateral colour counts).
+        colours_together is true (then one focus serves all and lateral colour counts).
         One at a time, as_built.in_one_focus says what each two and all of them do at once.
 
         The mirror: least_mirror_room_mm (18), the least distance from the middle of the mirror
@@ -112,6 +116,11 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). Ask
         for these rather than sort the designs yourself: the search finds the best WITH them.
 
+        flat_field: false (default), for scanning in thick tissue: each scan angle is judged in its
+        own focus, and field curvature and tilt are not blur. Ask the user; true if the sample is
+        thin or flat. Each design's bow_at_sample_um says how curved its focal plane is: say so
+        where it is over 10, even if they do not mind. largest_bow_um sets a limit.
+
         Then scan_lens_search_status(job_id) now and then, and scan_lens_search_result(job_id)
         once it is done. finish_scan_lens_search(job_id) ends it early with the best so far;
         cancel_scan_lens_search(job_id) stops it with no result. Each design is saved as a
@@ -122,6 +131,7 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         request = ScanLensRequest(
             focal_length_mm=focal_length_mm,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,
@@ -154,6 +164,8 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
             as_built=as_built,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         return jobs.status(jobs.start(request, save_folder))
 
@@ -171,9 +183,10 @@ def scan_lens_job_tools(jobs: ScanLensJobs) -> list[Callable]:
         telecentric it is: pass it on), name (the parts front to back), parts (vendor,
         part_number, reversed: turned round from the catalogue's orientation), gaps_mm between
         the lenses (vertex to vertex), mirror_distance_mm (middle of the scan mirror to the first
-        vertex), and RayCrafter's own analyses on one flat plane, the one where the worst point
-        of the field is best, given at the axis, half and full scan, each the worst of the
-        wavelengths: rms_spot_um, strehl, rms_wavefront_waves. scan: evenness (lowest Strehl
+        vertex), and RayCrafter's own analyses, each scan angle in its own focus unless flat_field
+        (strehl_on_flat_plane: all on one plane, the best for the worst of them), given
+        at the axis, half and full scan, each the worst of the wavelengths: rms_spot_um, strehl,
+        rms_wavefront_waves. scan: evenness (lowest Strehl
         ratio of the field / highest), edge_brightness (light at full scan / on the axis),
         curvature_mm (how far the focus at full scan is from that on the axis; compare with
         depth_of_focus_mm), telecentric_deg, f_theta_percent and f_tan_theta_percent (the

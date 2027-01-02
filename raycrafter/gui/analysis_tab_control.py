@@ -26,9 +26,11 @@ from raycrafter.core.light_guide import POINT_HEIGHTS
 from raycrafter.core.light_guide_image import core_image_from_spots, guide_point_shares
 from raycrafter.core.opening_view import OpeningView
 from raycrafter.core.plot_geometry import distortion_current_value
+from raycrafter.core.scan_map import map_scanners
 from raycrafter.core.section_view import Y_SECTION
 from raycrafter.core.spots import airy_ring
 from raycrafter.gui.analysis_modes import (
+    SCAN_MAP_TAB,
     TELESCOPE_TABS,
     Mode,
 )
@@ -41,6 +43,7 @@ from raycrafter.gui.eyepiece_view_panel import EyepieceViewPanel
 from raycrafter.gui.focus_guide_lines import remember_guides_shown
 from raycrafter.gui.footprint_diagram_panel import surface_key
 from raycrafter.gui.safety_net import collected_failures, run_part_guarded
+from raycrafter.gui.scan_map_panel import ScanMapPanel
 from raycrafter.gui.star_panels import StarFieldPanel, StarTestPanel
 from raycrafter.gui.tool_palette import Tool
 
@@ -106,14 +109,17 @@ class AnalysisTabControl(_MainWindowPart):
         self.through_focus_panel.show_result(self.model.compute_through_focus(evaluated_trace))
 
     def show_present_tabs(self) -> None:
-        """Show the star pictures' tabs only with a telescope on the bench, the Detector tab
-        only with a detector or a tissue phantom (whose photons it draws), and the Card tab
-        only without a tissue phantom. Cheap: it only looks at what is there, on every redraw.
-        Quiet: the slow path updates the plots in front (``update_shown_plots``)."""
+        """Show the star pictures' tabs only with a telescope on the bench, the Detector tab only
+        with a detector or a tissue phantom (whose photons it draws), the Card tab only without a
+        tissue phantom, and "Quality 2D" only for a scan in two directions. Cheap: it only looks at
+        what is there, on every redraw. Quiet: the slow path updates the plots in front
+        (``update_shown_plots``)."""
         state = self.model.state
         hidden = set() if has_telescope(state) else set(TELESCOPE_TABS)
         if state.detector is None and state.tissue_phantom is None:
             hidden.add("detector")
+        if map_scanners(state) is None:
+            hidden.add(SCAN_MAP_TAB)
         if state.tissue_phantom is not None:
             # The card would show the emitters' rays, not the phantom's light (Rob 261221).
             hidden.add("alignment_card")
@@ -158,6 +164,7 @@ class AnalysisTabControl(_MainWindowPart):
             self.mtf_panel: why("mtf", ""),
             self.ray_fan_panel: why("ray_fan", ""),
             self.quality_panel: both("rms_vs_field", "wavefront_vs_field"),
+            self.scan_map_panel: why("scan_map", ""),
             self.vignetting_panel: why("vignetting", ""),
             self.curvature_panel: why("field_curvature", ""),
             self.distortion_panel: why("distortion", ""),
@@ -339,13 +346,19 @@ class AnalysisTabControl(_MainWindowPart):
             pane.heading.refresh()
 
     def refresh_star_picture(
-        self, panel: StarFieldPanel | StarTestPanel | EyepieceViewPanel
+        self, panel: StarFieldPanel | StarTestPanel | EyepieceViewPanel | ScanMapPanel
     ) -> None:
-        """Work out a star picture (#379, #417) for the design, unless something is being dragged:
-        the plots that follow the evaluation plane live while it is dragged leave these until
-        it is released (each request copies the design)."""
+        """Work out a star picture (#379, #417) or the map over a scan (#645) for the design,
+        unless something is being dragged: the plots that follow the evaluation plane live while it
+        is dragged leave these until it is released (each request copies the design)."""
         if not self.is_dragging():
             panel.refresh(self.model)
+
+    def ignore_field_curvature(self, ignore: bool) -> None:
+        """Judge the design with each point at its own best focus, or all on one plane (#646): an
+        edit of the design, which everything that judges it goes by."""
+        self.model.set_ignore_field_curvature(ignore)
+        self.request_update()
 
     def update_panel_if_shown(self, panel: QWidget) -> None:
         """Bring one plot up to date if it is in front (its settings changed)."""

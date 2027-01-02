@@ -163,6 +163,11 @@ def zernike_terms(count: int = TERM_COUNT) -> list[ZernikeTerm]:
     return terms[:count]
 
 
+def kind_of_term(term: ZernikeTerm) -> str:
+    """The aberration a term is one direction of, e.g. "Astigmatism"."""
+    return _FAMILY_NAMES[(term.radial_order, abs(term.azimuthal_order))]
+
+
 def _term_name(radial_order: int, azimuthal_order: int) -> str:
     """A term's name: its family, and for m != 0 which of the pair it is."""
     family = _FAMILY_NAMES[(radial_order, abs(azimuthal_order))]

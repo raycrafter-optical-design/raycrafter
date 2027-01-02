@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 from raycrafter import palette
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_name, titled, with_scan_line
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
@@ -29,7 +30,6 @@ from raycrafter.core.plot_geometry import (
     back_aperture_view_half_width_mm,
     detector_fraction_text,
     detector_outline,
-    field_name,
     field_of_view_heading,
     field_of_view_title,
     footprint_view_ranges_mm,
@@ -47,7 +47,13 @@ from raycrafter.core.plot_geometry import (
 )
 from raycrafter.core.state import Detector
 from raycrafter.core.vignetting import VignettingResult
-from raycrafter.gui.style import add_legend, label_axes_inside, plot_choices, style_plot
+from raycrafter.gui.style import (
+    add_legend,
+    label_axes_inside,
+    notes_tooltip,
+    plot_choices,
+    style_plot,
+)
 
 NO_BACK_APERTURE_TITLE = "Right-click a lens or aperture: Back aperture"
 CURVE_SYMBOLS = ("o", "s", "t1", "d", "t")  # one for each wavelength, in turn
@@ -164,6 +170,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
         style_plot(self, "field angle (deg)", "RMS spot radius (µm)")
         plot = self.getPlotItem()
         self.legend = add_legend(plot, offset=(5, 5))
+        self.result: RmsVsFieldResult | None = None
 
     def refresh(self, model: OpticalModel) -> None:
         """Sweep the selected field of the model's design and draw the curves."""
@@ -171,6 +178,7 @@ class RmsVsFieldPanel(pg.PlotWidget):
 
     def show_result(self, result: RmsVsFieldResult) -> None:
         """Draw the curves; with nothing to sweep, the title says why."""
+        self.result = result
         plot = self.getPlotItem()
         plot.clear()
         self.legend.clear()
@@ -206,8 +214,11 @@ class RmsVsFieldPanel(pg.PlotWidget):
         # Head room for the legend above the curves.
         plot.setYRange(0, (largest_magnitude(rms_um, airy_um) or 1.0) * 1.35, padding=0)
         plot.setTitle(None)
-        plot.setLabel("bottom", f"{result.angle_label} · {field_name(result.field_index)}")
-        self.setToolTip(unaimable_sweep_text(result.unaimable_angles_deg))
+        line = result.scan_line or field_name(result.field_index)
+        plot.setLabel("bottom", with_scan_line(result.angle_label, line))
+        notes = [result.sheet.note] if result.sheet and result.sheet.note else []
+        unaimable = unaimable_sweep_text(result.unaimable_angles_deg)
+        self.setToolTip(notes_tooltip([*notes, *([unaimable] if unaimable else [])]))
 
 
 class VignettingPanel(pg.PlotWidget):
@@ -248,9 +259,8 @@ class VignettingPanel(pg.PlotWidget):
         plot.setXRange(0, result.angles_deg[-1], padding=0.02)
         top = largest_magnitude(*[values for _n, values, _c, _d in curves], floor=100.0)
         plot.setYRange(0, 1.05 * top, padding=0.02)
-        plot.setTitle(
-            f"Light across the field, {field_name(result.field_index)} swung", size="10pt"
-        )
+        line = result.scan_line or f"{field_name(result.field_index)} swung"
+        plot.setTitle(f"Light across the field, {line}", size="10pt")
         self.setToolTip("\n".join([vignetting_text(result), *vignetting_notes(result)]))
 
 
@@ -258,6 +268,10 @@ class BackAperturePanel(QWidget):
     """The beams on the back aperture, where the beam's centre is against scan angle, or the
     power there against scan angle; buttons above the plot choose which. The power off a scan
     mirror is shown whether or not a back aperture is marked."""
+
+    # What a field is called in the titles; the main window puts in the name with scan angles
+    # (``field_names.field_title``, #645).
+    field_title = staticmethod(field_name)
 
     def __init__(self) -> None:
         super().__init__()
@@ -334,12 +348,14 @@ class BackAperturePanel(QWidget):
         )
         inside = detector_fraction_text(result.field_footprints[selected_index].fraction_inside)
         colour = colours[selected_index]
+        title = titled(self.field_title(selected_index), f"{inside} inside")
         footprint_plot.setTitle(
-            f'<span style="color:{colour}">{field_name(selected_index)}: {inside} inside</span>',
+            f'<span style="color:{colour}">{title}</span>',
             size="10pt",
         )
 
-        walk_plot.setTitle(back_aperture_text(result, with_name=False), size="9pt")
+        walk_text = back_aperture_text(result, with_name=False)
+        walk_plot.setTitle(with_scan_line(walk_text, result.scan_line), size="9pt")
         if result.angles_deg.size == 0:
             return
         centres = result.scan_centres
@@ -376,7 +392,7 @@ class BackAperturePanel(QWidget):
             style = Qt.PenStyle.DashLine if dashed else Qt.PenStyle.SolidLine
             pen = pg.mkPen(colour, width=2, style=style)
             plot.plot(angles, values, pen=pen, name=name, connect="finite")
-        plot.setTitle(power_axis_label(result), size="9pt")
+        plot.setTitle(with_scan_line(power_axis_label(result), result.scan_line), size="9pt")
         self.power_plot.setToolTip(power_text(result))
         # From a little below the lowest curve, so that a change of a few percent is seen.
         low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)

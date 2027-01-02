@@ -71,17 +71,20 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from typing import Any
 
 import numpy as np
 
 from raycrafter.core import scanners
+from raycrafter.core.beam_profile import has_gaussian_profile
 from raycrafter.core.correction_collar import collar_gap_mm, cover_glass_mm, has_collar
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import swung_to_angle
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.materials import AIR, material_in_text
 from raycrafter.core.polarisation import compute_polarisation
-from raycrafter.core.state import EvaluatedState, OpticalState
+from raycrafter.core.state import EvaluatedState, OpticalState, PlacedLens
 from raycrafter.core.two_photon_light import (
     TOO_ABERRATED_REASON,
     VOLUME_POINT_STEP,
@@ -156,14 +159,27 @@ LEANING_NOTE = (
 LEANING_REASON = "An objective of this focal length does not take a beam that leans so steeply"
 COVER_GLASS_NOTE = (
     "{name} is made to focus through a cover glass into water or tissue. Put both on the bench (a "
-    "window, and water behind it), or the spot is not the one in your sample"
+    "window, and water behind it{amounts}), or the spot is not the one in your sample"
 )
-COLLAR_FIXED_NOTE = "Correction collar fixed for {glass:g} mm of cover glass"
+COLLAR_FIXED_NOTE = (
+    "{name} is corrected for {glass:.2f} mm of cover glass and {water:.2f} mm of water (here "
+    "{glass_here:.2f} and {water_here:.2f} mm)"
+)
 COLLAR_WRONG_NOTE = (
-    "The glass and water on the bench are not what this model's correction collar is fixed for "
-    "({glass:g} mm of glass, {water:g} mm of water). On the real {name} you would turn the collar, "
-    "and could get a smaller spot"
+    "{name} is corrected for {glass:.2f} mm of cover glass and {water:.2f} mm of water, and the bench "
+    "has {glass_here:.2f} and {water_here:.2f} mm: the spot is larger for it"
 )
+SET_WATER_NOTE = (
+    ". Set the gap behind the glass to {water:.2f} mm, lock it and press Focus: the glass and the "
+    "image plane then move together"
+)
+TURN_COLLAR_NOTE = ". On the real {name} you would turn the collar"
+# The makers who state that the lens has a collar (the black box itself has it fixed)
+WITH_COLLAR = ("Pacific Optica Cousa",)
+# The light fills an objective if its NA is at least this share of the stated one
+FILLED_SHARE = 0.97
+CLIPPED_WORTH_SAYING = 0.02  # of the light
+GAUSSIAN_EDGE_NOTE = " (not counting the Gaussian's light outside the beam's edge)"
 COLLAR_SET_NOTE = "Correction collar at {glass:.2f} mm of cover glass"
 COLLAR_TURN_NOTE = (
     "Turn the collar: it is set for {glass:.2f} mm of cover glass and {water:g} mm of water, not for "
@@ -174,7 +190,7 @@ COLLAR_AT_END_NOTE = (
 )
 COLLAR_GOOD_PEAK_SHARE = 0.8  # below it, the spot is no longer near the best
 COLLAR_GLASS_LEEWAY_MM = 0.05  # so near the setting, neither makes a spot poor
-COLLAR_WATER_LEEWAY_MM = 0.15
+COLLAR_WATER_LEEWAY_MM = 0.05
 # A collar that turns: water has this share of the effect of as much glass, and the mark is right
 # to this much glass from 850 to 1300 nm.
 WATER_AS_GLASS = 0.92
@@ -212,6 +228,13 @@ class TwoPhotonSpot:
         evaluation plane, where that is in use (``plane_name``).
     numerical_aperture : float
         Of the light at the focus, out to its edge.
+    light_through : float
+        The share of the beam, as wide as it is set, that is not cut off on the way.
+    gaussian_edge_left_out : bool
+        True for a Gaussian beam launched out to its edge only: ``light_through`` leaves out what is
+        further out (13.5 % of it, where the edge is its 1/e^2 width).
+    filled_share : float
+        How much of the stated NA the beam fills, 1 if all; NaN where none is stated.
     index : float
         Refractive index of the medium the focus is in.
     medium : str
@@ -245,6 +268,9 @@ class TwoPhotonSpot:
     peak_share: float = math.nan
     focus_offset_um: float = math.nan
     numerical_aperture: float = math.nan
+    light_through: float = math.nan
+    gaussian_edge_left_out: bool = False
+    filled_share: float = math.nan
     index: float = 1.0
     medium: str = "air"
     polarisation: str = ""
@@ -278,6 +304,8 @@ class TwoPhotonScan:
         The share of the light that is not cut off on the way.
     angle_label : str
         What the angles are, with the unit.
+    scan_line : str
+        Which line of a scan they follow (``field_names.scan_line``); "" without scanners.
     missing_reason : str
         Why there is no spot at some of the angles; "" if there is one at each.
     unavailable_reason : str
@@ -293,6 +321,7 @@ class TwoPhotonScan:
     peak_signal: np.ndarray = field(default_factory=lambda: np.empty(0))
     light_through: np.ndarray = field(default_factory=lambda: np.empty(0))
     angle_label: str = scanners.FIELD_ANGLE_LABEL
+    scan_line: str = ""
     missing_reason: str = ""
     unavailable_reason: str = ""
 
@@ -374,13 +403,21 @@ def _whole_signal(light: FocusedLight) -> float:
     Plane by plane over ``volume_half_length_mm`` each way from the best focus. Further out the
     light is the rays', whose planes' sums fall as one over the square of the distance
     (``far_sum_mm``)."""
-    step_mm = VOLUME_POINT_STEP * light.wavelength_mm / light.cone
     half_along = light.volume_half_length_mm
+    within = _signal_between(light, -half_along, half_along)
+    return within + light.power**2 * light.far_sum_mm * 2.0 / half_along
+
+
+def _signal_between(light: FocusedLight, start_mm: float, end_mm: float) -> float:
+    """The squared intensity summed over the volume between two planes across the light, by their
+    distances from its origin."""
+    step_mm = VOLUME_POINT_STEP * light.wavelength_mm / light.cone
+    middle, half_along = 0.5 * (start_mm + end_mm), 0.5 * (end_mm - start_mm)
     widths_along = 2.0 * half_along / float(light.expected_widths_mm[2])
     nodes, weights = np.polynomial.legendre.leggauss(
         math.ceil(VOLUME_PLANES_PER_WIDTH * widths_along)
     )
-    counts = np.ceil(light.volume_reach_mm(half_along * nodes) / step_mm).astype(int)
+    counts = np.ceil(light.volume_reach_mm(middle + half_along * nodes) / step_mm).astype(int)
     most = int(counts.max())
     across = step_mm * np.arange(-most, most + 1)
     along_u = light.waves_along(0, across, single_precision=True)
@@ -388,10 +425,10 @@ def _whole_signal(light: FocusedLight) -> float:
     total = 0.0
     for node, weight, count in zip(nodes, weights, counts):
         inside = slice(most - count, most + count + 1)
-        at_mm = np.array([0.0, 0.0, half_along * node])
+        at_mm = np.array([0.0, 0.0, middle + half_along * node])
         values = light.intensity_of(along_u[:, inside], along_v[inside], at_mm)
         total += half_along * weight * float(np.sum(values.astype(float) ** 2)) * step_mm**2
-    return total + light.power**2 * light.far_sum_mm * 2.0 / half_along
+    return total
 
 
 # ------------------------------------------------------------------------- results
@@ -439,6 +476,11 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
     if isinstance(light, str):
         return TwoPhotonSpotPlan(replace(result, unavailable_reason=light))
     result.numerical_aperture, result.index = light.numerical_aperture, light.index
+    result.light_through = light.power
+    result.gaussian_edge_left_out = (
+        has_gaussian_profile(state, state.selected_field)
+        and scanners.launched_power_share(state, state.selected_field) is None
+    )
     result.medium = state.image_medium()
     if isinstance(state, EvaluatedState):
         result.plane_name = "evaluation plane"
@@ -450,6 +492,7 @@ def prepare_two_photon_spot(state: OpticalState) -> TwoPhotonSpotPlan:
     stated = stated_numerical_aperture(state)
     if stated < light.index:  # not NaN either
         result.stated_numerical_aperture = stated
+        result.filled_share = _filled_share(state, light, stated)
         filled = evenly_filled_light(state, state.selected_field, stated, light.index)
     return TwoPhotonSpotPlan(result, light, filled, _collar_note(state))
 
@@ -512,17 +555,20 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
     last = last_lens(state)
     if last is not None and has_collar(last):
         if state.image_medium() == AIR:
-            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=SHORT_NAME)]
+            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=SHORT_NAME, amounts="")]
         return f"{TISSUE_NOTE}. {COLLAR_SET_NOTE.format(glass=cover_glass_mm(last))}", []
     if last is None or not (last.is_paraxial or last.is_black_box):
         return TISSUE_NOTE, []
     if last.is_black_box:
         in_air = state.image_medium() == AIR
+        setting = collar_setting_mm(last.black_box or "")
         if in_air and is_microscope_objective(last.black_box or ""):
-            return TISSUE_NOTE, [COVER_GLASS_NOTE.format(name=short_name(last.name))]
-        setting = None if in_air else collar_setting_mm(last.black_box or "")
-        if setting is not None:
-            return f"{TISSUE_NOTE}. {COLLAR_FIXED_NOTE.format(glass=setting[0])}", []
+            amounts = "" if setting is None else ": {:.2f} and {:.2f} mm".format(*setting)
+            note = COVER_GLASS_NOTE.format(name=short_name(last.name), amounts=amounts)
+            return TISSUE_NOTE, [note]
+        if setting is not None and not in_air:
+            fixed = COLLAR_FIXED_NOTE.format(**_glass_and_water(state, last, setting))
+            return f"{TISSUE_NOTE}. {fixed}", []
         return TISSUE_NOTE, []
     if not last.is_ideal_thin_lens or last.sine_condition:  # it obeys the sine condition itself
         return IDEAL_LENS_NOTE, []
@@ -539,6 +585,27 @@ def _what_is_included(state: OpticalState, light: FocusedLight) -> tuple[str, li
     return included, [LEANING_NOTE if leans else TOO_WIDE_NOTE]
 
 
+def _behind(state: OpticalState, last: PlacedLens) -> tuple[float, float]:
+    """The glass and the water (mm) between an objective and the image plane."""
+    behind = [element for element in state.elements if element.back_z > last.back_z]
+    water_mm = state.image_z - max([last.back_z, *(element.back_z for element in behind)])
+    return sum(element.thickness for element in behind), water_mm
+
+
+def _glass_and_water(
+    state: OpticalState, last: PlacedLens, setting: tuple[float, float]
+) -> dict[str, Any]:
+    """What a note says of the glass and water a black box is corrected for, and those here."""
+    glass_mm, water_mm = _behind(state, last)
+    return {
+        "name": short_name(last.name),
+        "glass": setting[0],
+        "water": setting[1],
+        "glass_here": glass_mm,
+        "water_here": water_mm,
+    }
+
+
 def _collar_note(state: OpticalState) -> str:
     """That the glass and water behind an objective are not those its black box's correction collar
     is fixed for, or its own collar is turned to, or "". A box's collar cannot be turned."""
@@ -549,9 +616,7 @@ def _collar_note(state: OpticalState) -> str:
     setting = collar_setting_mm(last.black_box or "")
     if setting is None and not turns:
         return ""
-    behind = [element for element in state.elements if element.back_z > last.back_z]
-    glass_mm = sum(element.thickness for element in behind)
-    water_mm = state.image_z - max([last.back_z, *(element.back_z for element in behind)])
+    glass_mm, water_mm = _behind(state, last)
     if turns:
         set_for_mm = cover_glass_mm(last)
         as_glass_mm = glass_mm + WATER_AS_GLASS * (water_mm - WATER_BEHIND_GLASS_MM)
@@ -563,12 +628,15 @@ def _collar_note(state: OpticalState) -> str:
             return COLLAR_AT_END_NOTE.format(more=more, name=SHORT_NAME)
         return COLLAR_TURN_NOTE.format(glass=set_for_mm, water=WATER_BEHIND_GLASS_MM)
     assert setting is not None
-    if (
-        abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
-        and abs(water_mm - setting[1]) <= COLLAR_WATER_LEEWAY_MM
-    ):
+    glass_is_right = abs(glass_mm - setting[0]) <= COLLAR_GLASS_LEEWAY_MM
+    if glass_is_right and abs(water_mm - setting[1]) <= COLLAR_WATER_LEEWAY_MM:
         return ""  # near enough: a poor spot has another cause, such as a steep angle
-    return COLLAR_WRONG_NOTE.format(name=short_name(last.name), glass=setting[0], water=setting[1])
+    note = COLLAR_WRONG_NOTE
+    if glass_is_right:
+        note += SET_WATER_NOTE
+    elif last.black_box in WITH_COLLAR:
+        note += TURN_COLLAR_NOTE
+    return note.format(**_glass_and_water(state, last, setting))
 
 
 @dataclass
@@ -616,6 +684,7 @@ def prepare_two_photon_scan(
         ]
     result.angles_deg = angles
     result.angle_label = scanners.sweep_angle_label(state)
+    result.scan_line = scan_line(state, state.selected_field_index)
     reasons = [each for each in lights if isinstance(each, str)]
     if len(reasons) == len(lights):
         result.unavailable_reason = reasons[0]
@@ -720,6 +789,44 @@ def missing_text(result: TwoPhotonScan) -> str:
     else:
         where = "At " + ", ".join(f"{angle:.3g}°" for angle in without)
     return f"{where}: {result.missing_reason[0].lower()}{result.missing_reason[1:]}"
+
+
+def _filled_share(state: OpticalState, light: FocusedLight, stated: float) -> float:
+    """How much of the objective's stated NA the beam fills, 1 if all: an even beam out to its edge, a
+    Gaussian out to its 1/e^2 width.
+
+    A scanned Gaussian is launched further out than that (``scanners.launch_window``). The rays that
+    get through reach as far as they were launched, or to the radius a of the opening that cuts
+    them: of a Gaussian of 1/e^2 radius w it passes 1 - exp(-2 (a / w)^2).
+    """
+    share = light.numerical_aperture / stated
+    beam = state.selected_field
+    window = scanners.launch_window(state, beam)
+    if has_gaussian_profile(state, beam) and window is not None:
+        reach = min(window)  # in 1/e^2 radii
+        if 0.0 < light.power < 1.0:
+            reach = min(reach, math.sqrt(-0.5 * math.log(1.0 - light.power)))
+        share /= reach
+    return min(1.0, share)
+
+
+def fill_text(result: TwoPhotonSpot) -> str:
+    """How full the beam makes the objective and how much of it is clipped, or "" where no NA is
+    stated."""
+    if result.unavailable_reason or not math.isfinite(result.filled_share):
+        return ""
+    lost = 1.0 - result.light_through
+    is_clipped = lost > CLIPPED_WORTH_SAYING
+    clipped = f"{100.0 * lost:.0f} % of the light is clipped" if is_clipped else ""
+    edge = GAUSSIAN_EDGE_NOTE if result.gaussian_edge_left_out else ""
+    if result.filled_share >= FILLED_SHARE:
+        return f"Beam fills the objective; {clipped or 'almost no light is clipped'}{edge}"
+    filled = (
+        f"Beam fills {100.0 * result.filled_share:.0f} % of NA {result.stated_numerical_aperture:g}"
+    )
+    if is_clipped:  # something on the way cuts it: a wider beam need not help
+        return f"{filled}; {clipped}{edge}"
+    return f"{filled}: underfilled, so a wider beam gives a smaller spot"
 
 
 def light_text(result: TwoPhotonSpot) -> str:

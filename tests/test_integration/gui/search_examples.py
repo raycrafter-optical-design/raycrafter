@@ -149,6 +149,10 @@ class ExampleSearch:
         self.curves_asked: list[str] = []
         self.curve_problem = ""  # why no curve can be worked out, to try that
 
+    def form_to_start(self) -> SearchForm:
+        """Its form."""
+        return self.form
+
     def start(self, values) -> ExampleRun:
         """Start, with nothing done yet."""
         self.values = dict(values)

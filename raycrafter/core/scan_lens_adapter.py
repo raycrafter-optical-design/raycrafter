@@ -10,19 +10,33 @@ from __future__ import annotations
 from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_SCANNER
+from raycrafter.core.focal_bow import bow_words
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.scan_lens_request import (
     MOST_LENSES,
     ScanLensRequest,
     checked_scan,
-    widest_beam_mm,
 )
 from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
+from raycrafter.core.search_forms import (
+    FOCAL_WITHIN,
+    LARGEST_BOW,
+    fill_words,
+    largest_bow_of,
+    must_be_flat,
+    profile_of,
+    scan_lens_form,
+)
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
+from raycrafter.core.search_scanners import (
+    furthest_deg,
+    mirror_width_of,
+    scanner_hints,
+    scanner_problem,
+)
 from raycrafter.core.strehl_adapter import (
     ADJUST,
     BUILD,
@@ -43,7 +57,6 @@ from raycrafter.core.strehl_adapter import (
     with_engine_check,
 )
 from raycrafter.core.tube_lens_result import FoundDesign
-from raycrafter.lenscatalog.scanners import find_scanner
 
 SINGLE_KEY, PAIR_KEY, BOUGHT_KEY = "single", "pair", "bought"
 # In seconds, measured in December 2026
@@ -68,21 +81,15 @@ def joined_form() -> SearchForm:
 
     def hints(values: Values) -> dict[str, str]:
         words = form.hints(values)
-        if values["scanner"]:
-            scanner = find_scanner(values["scanner"])
-            widest_mm = widest_beam_mm(scanner, values["angle_deg"])
-            words["scanner"] = f"its mirror takes a beam up to {widest_mm:.1f} mm wide"
-            too_wide = "; too wide" if values["beam_mm"] > widest_mm else ""
-            words["beam"] = fill_words(values) + too_wide
-        return words
+        return {**words, **scanner_hints(values, values["angle_deg"], fill_words(values))}
 
     def problem(values: Values) -> tuple[str, str]:
         if values["scanner"]:
-            mirrors = find_scanner(values["scanner"]).mirrors
-            furthest_deg = max(mirror.max_optical_angle_deg for mirror in mirrors)
-            if values["angle_deg"] > furthest_deg:
-                return "angle", f"This scanner turns the light at most {furthest_deg:g}\u00b0"
-        return form.problem(values)
+            most_deg = furthest_deg(values["scanner"])
+            if values["angle_deg"] > most_deg:
+                return "angle", f"This scanner turns the light at most {most_deg:g}\u00b0"
+        row, why = scanner_problem(values, request_of(values))
+        return (row, why) if row else form.problem(values)
 
     return with_engine_check(
         replace(form, hints=hints, problem=problem),
@@ -103,7 +110,10 @@ def request_of(values: Values) -> ScanLensRequest:
         colours_together=values.get("together", False),  # an older search may say so
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
+        flat_field=must_be_flat(values),
+        largest_bow_um=largest_bow_of(values),
         scanner=values["scanner"] or None,
+        mirror_width_mm=mirror_width_of(values),
         least_mirror_room_mm=values["to_lens_mm"],
         suppliers=suppliers_of(values),
         preferred_supplier=preferred_of(values),
@@ -187,6 +197,9 @@ def _facts(design: FoundDesign, request: ScanLensRequest) -> list[Fact]:
     if scan.curvature_mm is not None:
         words = f"middle to edge; the light is sharp over \u00b1{scan.depth_of_focus_mm:.2f} mm"
         facts.append(Fact("Focus shifts by", f"{scan.curvature_mm:.2f} mm", words))
+    if design.bow_um is not None:
+        bow_mm = f"{design.measures.bow_mm:.2f} mm"
+        facts.append(Fact("Focal plane bows by", bow_mm, bow_words(design.bow_um)))
     return facts + spot_facts(design, len(request.wavelengths_nm) > 1)
 
 
@@ -227,4 +240,7 @@ def _why_nothing(
         "Every design with this focal length loses light at the rim of a lens, or is not "
         "telecentric enough."
     )
+    if request.largest_bow_um is not None:
+        why = f"{why[:-1]}, or its focal plane is more curved than allowed."
+        more_lenses.insert(0, (LARGEST_BOW, "Allow a larger bow."))
     return why, for_width + more_lenses

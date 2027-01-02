@@ -211,14 +211,6 @@ def test_pair_mirrors_and_singles_are_named_by_part():
     assert [element.name for element in model.state.elements][:2] == ["GVS002 fast", "GVS002 slow"]
 
 
-def test_the_field_list_and_legends_name_the_scanners_by_element_name():
-    from raycrafter.gui.field_editor_display import _list_name  # needs no window
-
-    state = bench_of("QS10Y-AG", "QG4X-AG").state
-    names = [_list_name(state, number) for number in range(len(state.fields))]
-    assert any(name.endswith("scan QS10Y-AG -5°, QG4X-AG 5°") for name in names)
-
-
 def test_get_design_names_the_fast_scanner_and_each_scanners_part_and_cap():
     model = bench_of("QS10Y-AG", "QG4X-AG")
     design = DesignTools(model).get_design()

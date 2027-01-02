@@ -59,6 +59,9 @@ class Light:
     own_focus : bool
         True if the focus is set again for each wavelength, as where one is used at a time; False
         for one focus for all of them.
+    flat_field : bool
+        True if all the angles are judged on one flat plane; False if each is at its own best focus,
+        so that field curvature does not count as blur (``core.own_focus``, #646).
     """
 
     semi_diameter_mm: float
@@ -68,6 +71,7 @@ class Light:
     relative_fields: tuple[float, ...] = RELATIVE_FIELDS
     fill_factor: float | None = None
     own_focus: bool = False
+    flat_field: bool = True
 
     @property
     def pupil(self) -> SearchPupil:
@@ -375,7 +379,9 @@ def _at_common_focus(
     eikonal = eikonal - product(eikonal, sine) / tilt_size * sine
     cosine = cosine - product(cosine, sine) / tilt_size * sine
 
-    judged_together = (1, 3) if light.own_focus else (1, 2, 3)
+    # The fields, wavelengths and rays that share an image plane
+    shared = ((1, light.flat_field), (2, not light.own_focus), (3, True))
+    judged_together = tuple(axis for axis, is_shared in shared if is_shared)
 
     def over_all(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return (a * b * weights).sum(axis=judged_together, keepdims=True)
@@ -631,14 +637,16 @@ def third_order(
 
             wave = wave - product(wave, tilt) / product(tilt, tilt) * tilt
 
-            def by_wavelength(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-                return np.einsum("nfwi,ij,nfwj->nw", a, covariance, b, optimize=True)
+            def by_light(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+                return np.einsum("nfwi,ij,nfwj->nfw", a, covariance, b, optimize=True)
 
-            slope, curve = by_wavelength(wave, defocus), by_wavelength(defocus, defocus)
-            if not light.own_focus:
+            slope, curve = by_light(wave, defocus), by_light(defocus, defocus)
+            if light.flat_field:
                 slope, curve = (each.sum(axis=1, keepdims=True) for each in (slope, curve))
-            wave = wave - (slope / curve)[:, None, :, None] * defocus
-            total = by_wavelength(wave, wave).sum(axis=1)
+            if not light.own_focus:
+                slope, curve = (each.sum(axis=2, keepdims=True) for each in (slope, curve))
+            wave = wave - (slope / curve)[..., None] * defocus
+            total = by_light(wave, wave).sum(axis=(1, 2))
             merit = np.sqrt(total / (wavelength_count * len(fields)))
         merits.append(np.where(np.isfinite(merit), merit, NO_RESULT))
         uses.append(np.where(np.isfinite(rim_use), rim_use, 9.0))

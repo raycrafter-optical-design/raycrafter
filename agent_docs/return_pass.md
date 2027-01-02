@@ -103,7 +103,7 @@ Methods are OM's; the tools, `Bench` and the window call these. F = on the first
 | `set_stop`, `set_stop_fill_fraction`, `fit_beams_to_lens` | the stop is on the first pass; a return element is refused as the stop; fitting beams to one fits them to the part |
 | `set_back_aperture` | the one mark a return element has of its own |
 | `put_back_on_focus`, `put_source_on_focus` | each plane or element through the rows above |
-| `autofocus`, `set_image_z`, Lock focus, image surface, `set_detector` | IP only: behind the last element as ever |
+| `autofocus`, `set_image_z`, Lock focus, image surface, `set_detector` | IP only: behind the last element as ever (autofocus moves no cover glass here: `sample_gap_index` is None) |
 | EP (`set_evaluation_plane`, `couple_evaluation_plane`, ...) | free, also on the way back; behind the run it moves with what is there, on the way back it keeps its place in space. A trace to an EP within the way back drops the rule in its copy (`c.evaluation_plane`) |
 | fields, wavelengths, profile, light guide, colours, emitter, fields fill the stop | no element: unchanged |
 | undo, redo | the whole OS, rule included; one step per edit |
@@ -122,9 +122,10 @@ A new OM method that can change elements must be guarded and added to `_HANDLERS
 
 ## What may be met twice
 Glass lenses, cylinders, windows and tilted plates, wave plates and polarisers, beam splitter cubes, ideal lenses, black boxes, flat folds, apertures,
-obstructions, the stop (the way back has an ordinary aperture of its size).
+obstructions, the stop (the way back has an ordinary aperture of its size), sealed parts (`c.sealed_parts`, bench.md: a bought
+beam expander, a custom ETL), all of one or none: `first_index` inside one is refused and not offered.
 Refused, with the reason: a scanner, a curved mirror, another mirror at incidence 0, a datasheet objective or a
-lens with given aberrations (one way only), cage cubes, live instruments, a curved or scanning return
+lens with given aberrations (one way only), cage cubes, other live instruments, a curved or scanning return
 mirror, a second return pass.
 
 ## Rules and pitfalls

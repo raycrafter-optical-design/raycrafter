@@ -77,6 +77,7 @@ EXAMPLES = {
     "zernike": "The wavefront's first 21 Zernike terms.",
     "zernike_triangle": "The 21 Zernike shapes, with their terms.",
     "wavefront_vs_field": "Strehl ratio and wavefront error across the field.",
+    "scan_map": "Strehl ratio and wavefront error over both scan angles.",
     "colour_spot": "How spot patterns differ by wavelength.",
     "focal_shift": "How focus moves with wavelength.",
     "colour_mtf": "Contrast transfer for the combined wavelengths.",

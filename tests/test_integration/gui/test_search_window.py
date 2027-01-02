@@ -992,3 +992,24 @@ def test_a_search_judged_in_one_way_offers_no_choice(opened):
     window, _searches = opened
     search_to_the_end(window, forms.TUBE_LENS)
     assert window.compare_page.uses.isHidden() and window.compare_page.pane.uses.isHidden()
+
+
+def test_a_design_with_simulated_builds_asks_for_a_tolerance_analysis(opened):
+    window, searches = opened
+    search_to_the_end(window, forms.TUBE_LENS)
+    words = window.compare_page.pane.whole_bench
+    assert words.isVisible() == searches[forms.TUBE_LENS].report.measure.in_practice
+    assert words.isVisible() and "tolerance analysis" in words.text()
+
+
+def test_the_tube_lens_search_starts_on_scanning_where_a_mirror_scans():
+    """On the bench as it is when the form is first opened (#646)."""
+    from raycrafter import Bench
+    from raycrafter.control.lens_search_jobs import LensSearchJobs, TubeSearch
+    from raycrafter.core.search_forms import FOR_CAMERA, FOR_SCANNING, USED_FOR
+
+    bench = Bench(empty=True)
+    search = TubeSearch(bench.state, LensSearchJobs())
+    assert search.form_to_start().starting_values()[USED_FOR] == FOR_CAMERA
+    bench.add_scanner("GVS001", 10.0)
+    assert search.form_to_start().starting_values()[USED_FOR] == FOR_SCANNING

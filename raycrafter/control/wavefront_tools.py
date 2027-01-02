@@ -10,12 +10,12 @@ from __future__ import annotations
 import numpy as np
 
 from raycrafter.control.analysis_tools import orientation_key
-from raycrafter.core import wavefront
+from raycrafter.core import scan_map, wavefront
 from raycrafter.core.beam_profile import airy_name
 from raycrafter.core.far_field import FarField
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.seidel import compute_seidel
-from raycrafter.core.two_photon import missing_text
+from raycrafter.core.two_photon import fill_text, missing_text
 from raycrafter.core.zernike import compute_zernike
 
 
@@ -42,6 +42,11 @@ def _far_field_numbers(far: FarField | None) -> dict | None:
     }
 
 
+def _scan_axis(name: str, angles_deg: np.ndarray) -> dict:
+    """One axis of a scan map: its scanner and the angles."""
+    return {"name": name, "angles_deg": [_number(angle) for angle in angles_deg]}
+
+
 class WavefrontTools:
     """PSF, Strehl and wavefront error, for ``DesignTools`` to inherit."""
 
@@ -55,7 +60,9 @@ class WavefrontTools:
         can be, estimated from the rays, and strehl is 0 if that is at most 0.01 ("about 0"),
         else null. rms_wavefront_waves
         the wavefront error with mean and tilt removed, and peak_um where the peak is from
-        the chief ray. See get_plot("psf") for the picture. note says why there is none. notes
+        the chief ray. strehl_at_own_focus is the ratio at the field's own best focus, where the
+        design is judged so (set_ignore_field_curvature), else null. See get_plot("psf") for the
+        picture. note says why there is none. notes
         name a part whose edge cuts the light far from the pupil: the PSF leaves out the
         diffraction there, and they say about how far off the Strehl ratio can be.
 
@@ -76,6 +83,7 @@ class WavefrontTools:
             "wavelength_nm": result.wavelength_nm,
             "strehl": _number(result.strehl),
             "strehl_bound": _number(result.strehl_bound),
+            "strehl_at_own_focus": _number(result.strehl_refocused),
             "rms_wavefront_waves": _number(result.rms_wavefront_waves),
             "airy_radius_name": airy_name(result.airy_note),
             "airy_radius_um": _number(result.airy_radius_um),
@@ -97,6 +105,10 @@ class WavefrontTools:
         medium, with no aberrations: what makers quote (null where no NA is stated). peak_share
         is the squared peak over the best's. focus_offset_um is how far behind the
         image plane (the evaluation plane, if in use; negative: in front) the spot is brightest.
+        filled_share is how much of the stated NA the beam fills (a Gaussian out to its 1/e^2 width;
+        null where none is stated),
+        light_through the share of the beam, as wide as it is set, that is not clipped, and fill
+        says both in words: whether the beam underfills the objective.
         included says what is and is not counted: an ideal lens, which is taken as an objective
         of its focal length, and the tissue add no aberrations. notes say what to put right for
         the sizes to be those in the sample, e.g. an objective's cover glass and water that are
@@ -120,6 +132,9 @@ class WavefrontTools:
             "peak_share": _number(spot.peak_share),
             "focus_offset_um": _number(spot.focus_offset_um, 3),
             "numerical_aperture": _number(spot.numerical_aperture),
+            "filled_share": _number(spot.filled_share),
+            "light_through": _number(spot.light_through),
+            "fill": fill_text(spot),
             "medium": spot.medium,
             "polarisation": spot.polarisation,
             "included": spot.included,
@@ -148,6 +163,42 @@ class WavefrontTools:
             "peak_signal": [_number(value) for value in scan.peak_signal],
             "light_through": [_number(value) for value in scan.light_through],
             "note": missing_text(scan),
+        }
+
+    def get_scan_map(self, points: int = scan_map.GRID_SIZES[0]) -> dict:
+        """Strehl ratio and RMS wavefront error (waves) over the whole of a scan in two
+        directions, for the selected field's beam and wavelength: how good the image is in the
+        corners too, and whether it is lopsided.
+
+        across and up are the two scanners (name, and angles_deg from one end of the scan to the
+        other; for a scanner named x or y, + is the beam moving towards +x or +y as it leaves that
+        mirror, which can be the opposite of a field's scan_angles_deg; so in every scan_line).
+        strehl, strehl_bound, rms_wavefront_waves and light
+        have a row for each angle of up,
+        and in it a value for each angle of across; light is "all", "cut" (part of it cut off) or
+        "none". 0.8 or more is diffraction limited; strehl_bound is as in get_psf. The grid is even,
+        not the design's fields, points (odd; 5 or 9) cells each way; 9 takes a few seconds. Focus
+        first (autofocus), unless each cell is judged at its own best focus, as with scanners by
+        itself (set_ignore_field_curvature): notes then say how far those spread. collimated and
+        notes are as in get_wavefront_vs_field. note says why there is no map: it needs two
+        scanners that move the beam in different directions.
+        get_plot("scan_map") draws it.
+        """
+        result = self.model.compute_scan_map(points)
+        light = np.where(result.lit, np.where(result.vignetted, "cut", "all"), "none")
+        return {
+            "field_index": result.field_index,
+            "wavelength_nm": result.wavelength_nm,
+            "across": _scan_axis(result.across_name, result.across_deg),
+            "up": _scan_axis(result.up_name, result.up_deg),
+            "other_scanners": result.others,
+            "strehl": [[_number(value) for value in row] for row in result.strehl],
+            "strehl_bound": [[_number(value) for value in row] for row in result.strehl_bound],
+            "rms_wavefront_waves": [[_number(value) for value in row] for row in result.rms_waves],
+            "light": light.tolist(),
+            "collimated": result.collimated,
+            "notes": result.notes,
+            "note": result.unavailable_reason,
         }
 
     def get_light_sheet(self) -> dict:
@@ -221,14 +272,18 @@ class WavefrontTools:
 
         The selected field is swung from 0 to max_angle_deg (as for get_footprint). A Strehl
         ratio of 0.8 or more is diffraction limited; strehl_bound is as in get_psf (null where
-        the Strehl ratio is worked out). Focus first (autofocus). With a
+        the Strehl ratio is worked out). Focus first (autofocus), unless each angle is judged at its
+        own best focus, as with scanners by itself (set_ignore_field_curvature): notes then say how
+        far those spread. With a
         collimated output (collimated is true; nothing to focus) each wavefront is compared
         with a plane wave. notes name a part whose edge cuts the light far from the pupil at
-        some of the angles: the Strehl ratio leaves out the diffraction there.
+        some of the angles: the Strehl ratio leaves out the diffraction there. With scanners only
+        the fast one is swung: scan_line says where the other stands (see get_scan_map).
         """
         result = self.model.compute_wavefront_vs_field(max_angle_deg, points)
         return {
             "field_index": result.field_index,
+            "scan_line": result.scan_line,
             "angle_deg": [_number(angle) for angle in result.angles_deg],
             "curves": [
                 {

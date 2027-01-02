@@ -8,13 +8,17 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import examples
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.overlays import compute_annotations, exit_pupil_distance_mm
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.pupil_wave import PupilWave
+from raycrafter.core.reference_sphere import (
+    carried,
+    directions_from_sphere,
+    to_reference_sphere_mm,
+)
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront import (
-    _directions_from_sphere,
-    _to_reference_sphere_mm,
     pupil_grid,
     trace_pupil_points,
     trace_wavefronts,
@@ -287,8 +291,8 @@ def test_a_ray_that_misses_the_reference_sphere_adds_nothing_to_its_path():
     directions = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.01, 1.0]])
     directions[2] /= np.linalg.norm(directions[2])
 
-    near = _to_reference_sphere_mm(point, positions, directions, 1.0)
-    tiny = _to_reference_sphere_mm(point, positions, directions, 1e-5)
+    near = to_reference_sphere_mm(point, positions, directions, 1.0)
+    tiny = to_reference_sphere_mm(point, positions, directions, 1e-5)
 
     assert near[1] == pytest.approx(1.0 - np.sqrt(1.0 - 0.25), abs=1e-12)
     assert near[2] == 0.0  # 3 mm to the side of a sphere of radius 1 mm
@@ -424,9 +428,9 @@ def test_a_ray_beside_the_chief_ray_is_carried_to_the_exit_pupils_sphere():
     positions = np.array([[0.0, 0.0, 0.0], [0.0, 0.05, 0.0], [0.03, 0.0, 0.0]])
     directions = np.array([[0.0, 0.0, 1.0]] * 3)  # all along the axis, so s is x and y
 
-    plane = _to_reference_sphere_mm(point, positions, directions, float("inf"))
-    real = _to_reference_sphere_mm(point, positions, directions, 40.0)
-    virtual = _to_reference_sphere_mm(point, positions, directions, -40.0)
+    plane = to_reference_sphere_mm(point, positions, directions, float("inf"))
+    real = to_reference_sphere_mm(point, positions, directions, 40.0)
+    virtual = to_reference_sphere_mm(point, positions, directions, -40.0)
 
     assert plane == pytest.approx(0.0)
     expected = np.array([0.0, 40.0 - np.sqrt(40.0**2 - 0.05**2), 40.0 - np.sqrt(40.0**2 - 0.03**2)])
@@ -503,9 +507,9 @@ def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_im
     directions = np.array([aimed, [0.0, -0.001, 1.0], [0.0, 0.0, 1.0]])
     directions[1] /= np.linalg.norm(directions[1])
 
-    real = _directions_from_sphere(point, positions, directions, radius)
-    virtual = _directions_from_sphere(point, positions, directions, -radius)
-    plane = _directions_from_sphere(point, positions, directions, float("inf"))
+    real = directions_from_sphere(point, positions, directions, radius)
+    virtual = directions_from_sphere(point, positions, directions, -radius)
+    plane = directions_from_sphere(point, positions, directions, float("inf"))
 
     assert plane == pytest.approx(directions)
     assert np.linalg.norm(real, axis=1) == pytest.approx(1.0)
@@ -518,9 +522,9 @@ def test_the_wavelets_of_the_psf_go_from_the_spheres_points_to_the_chief_rays_im
     assert real[1][1] != pytest.approx(real[0][1], abs=1e-6)
     # For a virtual pupil the sphere is met beyond the image, and the wave is still going forward.
     assert virtual[0] == pytest.approx(real[0] * np.array([1.0, -1.0, 1.0]))
-    far = _directions_from_sphere(point, positions, directions, 0.01)  # the sphere is missed
+    far = directions_from_sphere(point, positions, directions, 0.01)  # the sphere is missed
     assert far == pytest.approx(directions)
-    assert _directions_from_sphere(point, positions, directions, -0.0) == pytest.approx(directions)
+    assert directions_from_sphere(point, positions, directions, -0.0) == pytest.approx(directions)
 
 
 def test_the_psf_of_a_fold_relay_at_two_degrees_is_zemaxs_with_its_even_weights(monkeypatch):
@@ -610,3 +614,18 @@ def test_a_scanned_beams_wavefront_does_not_depend_on_the_source_or_the_selected
     overlays = compute_annotations(state)
     (pupil,) = (plane for plane in overlays.planes if plane.kind == "exit_pupil")
     assert distances[0] == pytest.approx(state.image_z - pupil.z_mm, rel=1e-3)
+
+
+def test_a_wave_carried_to_another_plane_is_the_one_traced_to_it():
+    model = OpticalModel(empty=True)
+    model.add_lens("AC254-100-A", "Thorlabs")
+    model.set_field_values(0, {"diameter_mm": 5.0, "angle_deg": 4.0})
+    state = model.state
+    (here,) = trace_wavefronts(state, state.fields, 33, quadrature=True)
+    moved = replace(state, image_z=state.image_z + 20.0)
+    (there,) = trace_wavefronts(moved, state.fields, 33, quadrature=True)
+    found = carried(here, 20.0)
+    assert found.phase_mm == pytest.approx(there.phase_mm, abs=1e-9)
+    assert found.wavelet_l == pytest.approx(there.wavelet_l, abs=1e-12)
+    assert found.rms_waves == pytest.approx(there.rms_waves, rel=1e-6)
+    assert here.refocused(20.0).rms_waves != pytest.approx(there.rms_waves, rel=0.05)

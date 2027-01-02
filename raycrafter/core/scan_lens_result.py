@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from raycrafter.core.focal_bow import at_sample_um, bow_words
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage
 from raycrafter.core.scan_lens_measures import ScanMeasures
@@ -69,6 +70,12 @@ class ScanDesign(FoundDesign):
     made_for: AtAngle | None = None
     mounting_loss_waves: float | None = None
 
+    @property
+    def bow_um(self) -> float | None:
+        """How curved its focal plane is at the sample, with an assumed tube lens and objective."""
+        bow_mm = self.measures.bow_mm
+        return None if bow_mm is None else at_sample_um(bow_mm)
+
     def field_sentence(self) -> str:
         """How even, how flat and how telecentric its field is, in words."""
         scan, strehl = self.scan, self.measures.strehl
@@ -76,7 +83,7 @@ class ScanDesign(FoundDesign):
         even = "even" if scan.evenness >= EVEN_FROM else "UNEVEN"
         text = (
             f"The field is {even}: Strehl ratio {strehl[0]:.2f} on the axis, {strehl[1]:.2f} at "
-            f"half and {strehl[-1]:.2f} at full scan, on one flat plane"
+            f"half and {strehl[-1]:.2f} at full scan, {self.measures.in_which_focus}"
         )
         if scan.edge_brightness is not None:
             text += f", with {100.0 * scan.edge_brightness:.0f} % of the axis's light at full scan"
@@ -88,6 +95,8 @@ class ScanDesign(FoundDesign):
                 f"It is {flat}: the focus at full scan is {scan.curvature_mm:.2f} mm from that on "
                 f"the axis, for a depth of focus of {scan.depth_of_focus_mm:.2f} mm each way. "
             )
+        if self.bow_um is not None:
+            text += f"Its focal plane bows by {bow_words(self.bow_um)}. "
         return text + (
             f"It is telecentric to within {scan.telecentric_deg:.1f} deg, and the "
             f"spot is within {scan.f_theta_percent:.1f} % of f-theta and "
@@ -103,6 +112,7 @@ class ScanDesign(FoundDesign):
             "mirror_distance_mm": mirror_distance_mm,
             "scan": self.scan.to_plain(),
             "field": self.field_sentence(),
+            "bow_at_sample_um": self.bow_um,
             "made_for": self.made_for and asdict(self.made_for),
         }
 

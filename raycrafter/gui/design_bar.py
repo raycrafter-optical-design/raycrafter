@@ -407,9 +407,11 @@ class DesignBar(QWidget):
         self._say(message, None if self.comparison_running else STATUS_MESSAGE_MS)
 
     def _changed(self) -> None:
-        """Show the change in the bar and in the window's title (unsaved changes)."""
+        """Show the change in the bar, in the window's title (unsaved changes) and in the title of
+        an open report, which names the design."""
         self.refresh()
         self.window.files.update_title()
+        self.window.reports.design_settled()
 
     def _say(self, message: str, timeout_ms: int | None = STATUS_MESSAGE_MS) -> None:
         """A message in the status bar; with no timeout it stays until the next one."""

@@ -724,7 +724,9 @@ def place_object_in_front(state: OpticalState) -> None:
     """
     first_lens = state.focusing_elements[0]
     if (
-        isinstance(first_lens, PlacedLens) and first_lens.objective is not None
+        isinstance(first_lens, PlacedLens)
+        and first_lens.objective is not None
+        and not first_lens.flipped
     ):  # focus n f in front
         state.source_gap_locked = False
         state.source_z = max(

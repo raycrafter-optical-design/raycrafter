@@ -519,7 +519,7 @@ class SearchWindow(QDialog):
         if self.search.form.family is not None:
             self.last_of_family[self.search.form.family.name] = key
         if key not in self.values_pages:
-            page = ValuesPage(self.search.form)
+            page = ValuesPage(self.search.form_to_start())
             page.ready_changed.connect(self._ready_changed)
             page.sibling_wanted.connect(self.choose_sibling)
             self.values_pages[key] = page

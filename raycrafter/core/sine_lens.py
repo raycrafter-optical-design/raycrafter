@@ -22,8 +22,9 @@ Paraxially it is the thin lens. It is right for light that arrives (nearly) para
 the sine condition for an object at every distance. A ray further from the axis than its angle
 allows (a sine of 1) is stopped.
 
-The datasheet objective (``raycrafter.core.objective``) obeys the same condition, for light that
-comes from the sample; it cannot be turned round. This lens is for light that goes to the sample.
+The datasheet objective (``raycrafter.core.objective``) obeys the same condition for light that comes
+from the sample, and turned round it is this lens with an NA and a back aperture
+(``objective_optiland.ObjectiveToSample``).
 
 **Both ways** (``FourierLens``, #605): an ideal lens for light that meets it from either side and at any
 vergence, as in a relay, or in front of a mirror that sends the light back. Heights are taken in its
@@ -50,9 +51,12 @@ class SineThinLens(ThinLensInteractionModel):
 
     def interact_real_rays(self, rays: Any) -> Any:
         """Bend each ray, and add its path beside that of the axis."""
+        return self.send_to_focus(rays, np.asarray(self.material_post.n(rays.w), dtype=float))
+
+    def send_to_focus(self, rays: Any, after: np.ndarray) -> Any:
+        """The same into a medium of index ``after``."""
         focal_mm = float(np.ravel(np.asarray(self.f, dtype=float))[0])
         before = np.asarray(self.material_pre.n(rays.w), dtype=float)
-        after = np.asarray(self.material_post.n(rays.w), dtype=float)
         x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
         at_x = focal_mm * before * np.asarray(rays.L, dtype=float)  # in the focal plane
         at_y = focal_mm * before * np.asarray(rays.M, dtype=float)

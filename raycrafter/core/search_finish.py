@@ -26,6 +26,7 @@ from raycrafter.core.lens_counts import (
 )
 from raycrafter.core.searched_design import Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
+from raycrafter.core.work_sharing import in_order, workers_at_work
 
 ADJUSTMENTS_SHARE = 0.12  # of a search's time, taken from that of the builds
 NOT_ASKED_SENTENCE = "Compensators were not looked for (adjustments=False)."
@@ -162,6 +163,25 @@ def _adjustments_sentence(has_image: bool) -> str:
     )
 
 
+def _advised(advise: Advise, design: FoundDesign) -> AdjustmentAdvice | ValueError:
+    """The advice for one design, or why there is none: the designs after it still have theirs."""
+    try:
+        return advise(design, lambda fraction, text: None, lambda: False)
+    except ValueError as reason:
+        return reason
+
+
+@dataclass(frozen=True)
+class AdviceFor:
+    """An ``Advise`` of what a search asked for, which a worker process can be sent."""
+
+    function: Callable[..., AdjustmentAdvice]  # of the design, the request, progress and stop
+    request: Any
+
+    def __call__(self, design: FoundDesign, progress: Progress, stop: Stop) -> AdjustmentAdvice:
+        return self.function(design, self.request, progress, stop)
+
+
 def advise_designs(
     designs: Sequence[FoundDesign],
     advise: Advise,
@@ -179,7 +199,8 @@ def advise_designs(
     designs : sequence of FoundDesign
         Those that are listed.
     advise : callable
-        The advice for one of them, given how to report progress and when to stop.
+        The advice for one of them, given how to report progress and when to stop. With an
+        ``AdviceFor`` the designs are shared between worker processes, if there are any.
     asked : (bool, bool)
         The request's ``as_built`` and ``adjustments``.
     covered : list of str
@@ -198,6 +219,10 @@ def advise_designs(
     if not as_built:
         covered.append(NEEDS_BUILDS_SENTENCE)
         return False
+    # Between workers, a design each; else with word of how far each has got
+    shared = None
+    if isinstance(advise, AdviceFor) and workers_at_work() and len(designs) > 1:
+        shared = in_order(_advised, advise, designs, stop)
     for number, design in enumerate(designs):
 
         def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
@@ -209,7 +234,17 @@ def advise_designs(
         try:
             if stop():
                 raise Stopped
-            advice, built = advise(design, tell, stop), design.measures.as_built
+            if shared is None:
+                advice = advise(design, tell, stop)
+            else:
+                tell(0.0, "What each error does")
+                found = next(shared, None)
+                if found is None:
+                    raise Stopped
+                if isinstance(found, ValueError):
+                    raise found
+                advice = found
+            built = design.measures.as_built
             if built is not None:
                 # Without an image the gap that is set is what the advice calls the focus
                 beside_focus = built.adjusted_gap if has_image else None

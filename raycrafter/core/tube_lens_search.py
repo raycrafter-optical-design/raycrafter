@@ -89,10 +89,11 @@ from raycrafter.core.searched_design import (
     as_built,
     build_bought_lens,
     build_design,
-    measure,
+    measure_as_asked,
     refocus,
 )
 from raycrafter.core.state import OpticalState
+from raycrafter.core.tolerance_terms import error_terms, fine_terms_of
 from raycrafter.core.tube_lens_distance import best_distance, good_range_mm
 from raycrafter.core.tube_lens_request import (
     MOST_LENSES,
@@ -118,6 +119,7 @@ from raycrafter.core.tube_lens_result import (
     tolerance_sentence,
 )
 from raycrafter.core.wavelength_uses import Use, judged_wavelengths, uses_of
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
     ACHROMATS,
@@ -245,6 +247,7 @@ def _light(request: TubeLensRequest) -> Light:
         request.wavelengths_nm,
         request.colours_together,
         own_focus=one_at_a_time(request),
+        flat_field=getattr(request, "flat_field", True),
         fill_factor=fill_factor(
             request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
         ),
@@ -461,7 +464,7 @@ def _measured(
             candidate.focus_mm,
         )
         refocus(state, light)
-        return state, measure(state, light, catalog)
+        return state, measure_as_asked(state, light, catalog)
 
     state, measures = set_up(_light(request))
     focal_mm = measures.focal_length_mm
@@ -633,6 +636,21 @@ def _add_as_built(
             unset, as_set = (other, built.each) if is_moved else (built.each, other)
             built.each_unset = unset if is_moved else []
             built.scanner = setter.figures(limits.source_moves, unset, as_set)
+        if fine_terms_of(error_terms(judged, [])):  # of mirrors: the same builds, better aligned
+            fine_deg = judged.tolerances.mirror_fine_tilt_deg
+            aligned = replace(
+                judged, tolerances=replace(judged.tolerances, mirror_coarse_tilt_deg=fine_deg)
+            )
+            built.fine = as_built(
+                aligned,
+                wavelengths,
+                built.builds,
+                lambda fraction, text: progress(1.0, f"after fine alignment, {text}"),
+                stop,
+                setter=setter if is_moved else None,
+                along_y=along_y,
+                uses=uses,
+            )
         if judged is not design.state and built.adjusted_gap is not None:
             number = len(design.parts) - built.adjusted_gap  # counted from the other end
             built = replace(built, adjusted_gap=number or None)
@@ -790,7 +808,7 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
             catalog, entry.vendor, entry.part_number, request.pupil_distance_mm, light
         )
         refocus(state, light)
-        measures = measure(state, light, catalog)
+        measures = measure_as_asked(state, light, catalog)
     except ValueError as reason:
         return None, f"{entry.part_number} could not be set up for this light: {reason}"
     # A black box used beyond what it was fitted for says so, for each field by its number
@@ -866,6 +884,7 @@ def shares_of(request: TubeLensRequest) -> StepShares:
     return step_shares(request, built=0.45, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.25)
 
 
+@between_cores()
 def find_tube_lenses(
     request: TubeLensRequest,
     catalog: LensCatalog | None = None,

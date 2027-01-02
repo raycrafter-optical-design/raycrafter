@@ -29,6 +29,7 @@ from optiland.materials import Material
 from optiland.materials.base import BaseMaterial
 
 from raycrafter.core.black_box import Surrogate
+from raycrafter.core.element_drawing import face_z
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.glass_catalogues import formula_range_um, has_formula
 from raycrafter.core.image_surface import image_sag_mm, image_shape
@@ -39,7 +40,7 @@ from raycrafter.core.ray_launch import (
     launch_fields,
     trace_reference_rays,
 )
-from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror, is_focusing
+from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror, is_focusing
 
 AIR = "air"
 _K_SAMPLES = 200  # where a glass's absorption table is looked at for any absorption
@@ -203,6 +204,16 @@ def _black_box_crossings(
     return crossings
 
 
+def _is_objective(element: AnyElement) -> bool:
+    return isinstance(element, PlacedLens) and element.is_objective
+
+
+def _medium_edge_z(element: AnyElement, at_back: bool) -> float:
+    """Where (bench z, mm) a medium beside this element ends: at its plane, or at the end of a
+    datasheet objective's housing, whose inside holds none of it."""
+    return float(face_z(element, np.zeros(1), at_back)[0])
+
+
 def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
     """The central ray's path through each filled gap.
 
@@ -240,10 +251,12 @@ def _medium_pieces(state: OpticalState, points: np.ndarray) -> list[GlassPiece]:
             start = crossing(before, behind, state.source_z)
         else:
             name = f"{material_label(medium)}, behind {elements[gap_index].name}"
-            if not elements[gap_index].surface_count:
-                start = crossing(before, behind, elements[gap_index].z)
-        if not is_last and not elements[gap_index + 1].surface_count:
-            end = crossing(before, behind, elements[gap_index + 1].z)
+            if not elements[gap_index].surface_count or _is_objective(elements[gap_index]):
+                start = crossing(before, behind, _medium_edge_z(elements[gap_index], True))
+        if not is_last and (
+            not elements[gap_index + 1].surface_count or _is_objective(elements[gap_index + 1])
+        ):
+            end = crossing(before, behind, _medium_edge_z(elements[gap_index + 1], False))
         length_mm = float(np.linalg.norm(end - start))
         if length_mm > 0.0:
             pieces.append(GlassPiece(gap_index, name, medium, length_mm))

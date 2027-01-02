@@ -48,6 +48,7 @@ def bench(*angles_deg: float, wavelength_nm: float = 850.0) -> OpticalState:
 def test_the_packaged_boxes_are_listed_under_whitebox_by_maker_and_part():
     entries = whitebox.load_lenses()
     assert set(entries) == {
+        "Pacific Optica Avocado",
         "Pacific Optica Cousa",
         "Thorlabs FTH100-1064",
         "Thorlabs LSM04-BB",
@@ -97,6 +98,35 @@ def test_the_cousa_objective_is_a_microscope_objective_with_the_vendors_focal_le
     choice = surrogate.source["transfer_order"]
     assert choice["order"] == 12
     assert choice["path_max_waves_by_order"]["12"] <= choice["target_waves"] == 1e-3
+
+
+def test_the_avocado_objective_has_the_focal_length_and_field_of_its_makers_file():
+    """Pacific Optica's Avocado: OpticStudio gives its file an EFL of 16.860375 mm at 920 nm."""
+    part = "Pacific Optica Avocado"
+    entry = vendors.load_catalog()[part]
+    assert (entry.vendor, entry.category) == ("Whitebox", MICROSCOPE_OBJECTIVES)
+    assert entry.coating_range_nm == pytest.approx((405.0, 1300.0))
+    surrogate = whitebox.surrogate(part)
+    focal_length_mm = surrogate.paraxial(0.92)["effective_focal_length_mm"]
+    assert focal_length_mm == pytest.approx(16.860375, abs=1e-4)
+    # The NA its maker states fills the 20 mm beam of its file
+    assert 2 * focal_length_mm * whitebox.numerical_aperture(part) == pytest.approx(20.0, rel=0.02)
+    assert surrogate.vendor_field_deg == 4.0
+
+
+def test_the_avocado_stops_light_at_the_stop_between_its_two_groups():
+    """On axis the stop passes a beam of 10 mm radius at 920 nm, and nothing wider."""
+    surrogate = whitebox.surrogate("Pacific Optica Avocado")
+    rays = np.array([[0.0, height, 0.0, 0.0] for height in (9.95, 10.05, -9.95, -10.05)])
+    assert surrogate.at(0.92).clipping.blocked(rays).tolist() == [False, True, False, True]
+
+
+def test_the_avocado_sends_the_4_degree_chief_ray_where_opticstudio_does():
+    """The ray through the middle of the stop inside: OpticStudio's heights where it enters and leaves."""
+    surrogate = whitebox.surrogate("Pacific Optica Avocado")
+    chief = np.array([[0.0, -0.6906472988, 0.0, np.sin(np.radians(4.0))]])
+    out, _ = surrogate.at(0.92).transfer(chief)
+    assert out[0, 1] == pytest.approx(1.1044836405, abs=1e-5)
 
 
 def test_cousa_is_placed_on_a_bench_and_traces_a_beam_to_its_focus():
@@ -341,6 +371,7 @@ def test_the_lsm54_1050_and_the_lsm54_850_have_the_same_optics():
 
 # The largest angle (degrees) and beam radius (mm) of the rays each box was fitted to
 FITTED_RANGE = {
+    "Pacific Optica Avocado": (14.0, 13.0),
     "Pacific Optica Cousa": (8.5, 13.0),
     "Thorlabs FTH100-1064": (24.0, 9.0),
     "Thorlabs LSM04-BB": (16.0, 5.0),

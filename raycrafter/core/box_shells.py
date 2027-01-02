@@ -51,6 +51,23 @@ _COUSA = (
 # in front of it moves with the collar (``core.correction_collar``).
 _COUSA_JOINT_MM = 49.4
 
+# Pacific Optica Avocado, from its STEP file: 112.63 mm from the end of the M32 thread to the front
+# face, which is taken to be the box's output end. The focus is then 10.16 mm in front of that face
+# (its maker states 10 mm of working distance), and the first glass, which the STEP file shows, is
+# within 0.3 mm of the box's input end. The bevels under 1.1 mm are left out. Which rings turn is not known.
+_AVOCADO = (
+    Section(0.0, 4.0, 16.0, 16.0, "knurl"),  # M32 thread
+    Section(4.0, 5.0, 15.4, 15.4),
+    Section(5.0, 14.0, 20.0, 20.0),
+    Section(14.0, 33.0, 23.0, 23.0),
+    Section(33.0, 56.0, 28.5, 28.5),
+    Section(56.0, 69.0, 32.5, 32.5),
+    Section(69.0, 75.5, 33.5, 33.5),
+    Section(75.5, 76.5, 32.5, 32.5),
+    Section(76.5, 95.16, 33.5, 33.5),
+    Section(95.16, 112.63, 33.5, 16.0),  # 45 degree taper to the front face
+)
+
 # Three Thorlabs scan lenses, from their STEP files (radii to 0.1 mm), thread first. The end away
 # from the thread is the box's output end; the optical body is then exactly the STEP body (with
 # the LSM04-BB's thread, without the others'). Colours from the maker's photographs.
@@ -216,6 +233,7 @@ _OUTPUT_PLANE_MM = {
 
 # Part number -> its sections and the name of its colour (``palette.SHELL_TINTS``).
 _SHELLS = {
+    "Pacific Optica Avocado": (_AVOCADO, "graphite"),
     "Pacific Optica Cousa": (_COUSA, "blue"),
     "Thorlabs LSM54-850": (_LSM54_850, "silver"),
     "Thorlabs LSM54-1050": (_LSM54_1050, "silver"),

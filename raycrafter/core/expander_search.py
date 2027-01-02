@@ -118,6 +118,7 @@ from raycrafter.core.tube_lens_search import (
 from raycrafter.core.tube_lens_search import (
     _candidates as _found_candidates,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import SPHERICAL_LENSES, CatalogEntry, LensCatalog
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -579,6 +580,7 @@ def shares_of(request: ExpanderRequest) -> StepShares:
     return step_shares(request, built=0.6, searched=0.7, weights=STAGE_WEIGHTS)
 
 
+@between_cores()
 def find_beam_expanders(
     request: ExpanderRequest,
     catalog: LensCatalog | None = None,

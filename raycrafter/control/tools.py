@@ -68,6 +68,7 @@ from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_apertures import input_stop_diameter_mm
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
@@ -415,6 +416,8 @@ class DesignTools(
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
             "colour_rule_automatic": state.colour_rule_automatic,
+            "ignores_field_curvature": ignores_field_curvature(state),
+            "ignores_field_curvature_automatic": state.ignore_field_curvature is None,
             "source": {
                 "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None
@@ -783,7 +786,8 @@ class DesignTools(
         return self.get_design()
 
     def flip_lens(self, element: int | str) -> dict:
-        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly.
+        """Turn a lens round. No effect on paraxial lenses or lenses in an assembly. A datasheet
+        objective turned round sends light to a sample behind it (``add_objective``).
 
         Refused if the turned lens would overlap a neighbour.
         """
@@ -954,6 +958,10 @@ class DesignTools(
         lens); beams at two or more angles put it at the image of the source plane, where
         they cross (a 4f system's tube lens focal plane). Otherwise there is nowhere to
         focus, which is an error, and nothing is moved.
+
+        With the gap to the image plane locked (``lock_gap``) and a cover glass (a window) in
+        front of it, the glass and the image plane move together instead, as a sample under a
+        microscope: the water between them keeps its thickness.
         """
         if not self.model.state.focusing_elements:
             raise ValueError("There are no lenses to focus")

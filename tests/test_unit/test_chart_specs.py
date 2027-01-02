@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from raycrafter.core import media
 from raycrafter.core.plot_geometry import field_curvature_axis
 from raycrafter.report import chart_specs, figures
 from raycrafter.report.charts import Chart, Series, chart_html
@@ -55,14 +56,43 @@ def test_the_field_curvature_chart_follows_the_angle_axis(swung_model):
     result = swung_model.compute_field_curvature()
     chart = chart_specs.field_curvature_chart(result, -3.0)
     assert chart.independent == "y"
+    tangential = result.tangential_shift - result.axial_shift_mm
+    sagittal = result.sagittal_shift - result.axial_shift_mm
     scale, unit, half_range = field_curvature_axis(
-        max(np.nanmax(np.abs(result.tangential_shift)), np.nanmax(np.abs(result.sagittal_shift)))
+        max(np.nanmax(np.abs(tangential)), np.nanmax(np.abs(sagittal)))
     )
-    assert chart.x_label == f"focus shift from image plane ({unit})"
+    assert chart.x_label == f"focus shift from axial focus ({unit})"
     assert chart.x_range == (-half_range, half_range)
-    np.testing.assert_allclose(series_named(chart, "tangential").x, result.tangential_shift * scale)
+    np.testing.assert_allclose(series_named(chart, "tangential").x, tangential * scale)
     np.testing.assert_allclose(series_named(chart, "tangential").y, result.angles)
     assert 3.0 in [each.value for each in chart.references if not each.vertical]
+
+
+def test_the_field_curvature_is_zeroed_on_the_axis_and_says_where_that_is(swung_model):
+    """Moving the image plane does not move the curves: only the line that says how far off it is."""
+    swung_model.autofocus()
+    before = chart_specs.field_curvature_chart(swung_model.compute_field_curvature(), 0.0)
+    swung_model.state.image_z += 2.0
+    result = swung_model.compute_field_curvature()
+    after = chart_specs.field_curvature_chart(result, 0.0)
+    assert series_named(after, "tangential").x[0] == pytest.approx(0.0, abs=1e-6)
+    np.testing.assert_allclose(
+        series_named(after, "sagittal").x, series_named(before, "sagittal").x, atol=1e-3
+    )
+    words = chart_specs.field_curvature_zero_text(swung_model.state, result)
+    assert words.startswith("Zeroed on the axial focus") and "mm in front of the image" in words
+
+
+def test_the_distance_said_is_the_real_one_in_a_medium(swung_model):
+    """The curves are in air, about 1/n of the distance in water; the sentence is not."""
+    swung_model.set_gap_medium(len(swung_model.state.elements) - 1, "water")
+    state = swung_model.state
+    first = swung_model.compute_field_curvature().axial_shift_mm * media.image_index(
+        state, state.selected_field.wavelength_nm
+    )
+    state.image_z += first + 2.0
+    words = chart_specs.field_curvature_zero_text(state, swung_model.compute_field_curvature())
+    assert "which is 2 mm in front of the image plane (the plot is in air)" in words
 
 
 def test_the_rms_chart_marks_the_cut_off_points_and_the_airy_radius(swung_model):

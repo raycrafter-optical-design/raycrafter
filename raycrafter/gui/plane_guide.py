@@ -20,7 +20,15 @@ from PyQt6.QtWidgets import QApplication
 
 from raycrafter import palette
 from raycrafter.core import key_planes
-from raycrafter.core.key_planes import FOCUS, SCAN_PLANE, SCANNER, SOURCE, Anchor, KeyPlane
+from raycrafter.core.key_planes import (
+    FOCUS,
+    LEAST_WALK,
+    SCAN_PLANE,
+    SCANNER,
+    SOURCE,
+    Anchor,
+    KeyPlane,
+)
 from raycrafter.core.state import AnyElement, is_focusing
 from raycrafter.gui.tag_labels import TagLabel
 
@@ -59,9 +67,13 @@ class _Moving:
 
 def _offered(planes: list[KeyPlane], anchors: list[Anchor]) -> list[KeyPlane]:
     """The planes to mark while what has ``anchors`` moves: a scan plane only for a scanner,
-    which alone can go on it."""
-    takes_scan_plane = any(anchor.is_scanner for anchor in anchors)
-    return [plane for plane in planes if takes_scan_plane or plane.kind != SCAN_PLANE]
+    which alone can go on it, and the least beam walk only for what belongs there."""
+    return [
+        plane
+        for plane in planes
+        if plane.kind not in (SCAN_PLANE, LEAST_WALK)
+        or any(key_planes.takes(plane, anchor) for anchor in anchors)
+    ]
 
 
 class PlaneGuide:
@@ -139,7 +151,7 @@ class PlaneGuide:
         planes = [
             plane
             for plane in key_planes.targets(state)
-            if plane.kind not in (SOURCE, SCANNER, SCAN_PLANE)
+            if plane.kind not in (SOURCE, SCANNER, SCAN_PLANE, LEAST_WALK)
         ]
         if key == "source":
             planes = [plane for plane in planes if plane.kind != FOCUS]

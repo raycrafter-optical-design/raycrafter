@@ -34,6 +34,7 @@ from raycrafter.lenscatalog import whitebox
 from tests.small_relay_table import small_relay_catalog
 
 ASKED = RelayRequest(
+    flat_field=True,  # a focus for each angle: test_search_own_focus
     back_aperture_mm=20.0,
     scan_focal_mm=(50.0, 50.0),
     fewest_lenses=4,
@@ -168,6 +169,21 @@ def test_the_fast_numbers_are_raycrafters_own(task_and_lenses, result):
     assert fast == pytest.approx(max(design.measures.rms_wavefront_waves), abs=0.012)
     assert objective_mm[0] == pytest.approx(design.objective_distance_mm, abs=1e-6)
     assert wander[0] == pytest.approx(design.relay.wander_share, abs=0.003)
+
+
+def test_the_search_sees_the_bow_that_raycrafter_measures(task_and_lenses, result):
+    """A limit just above the bow of a design costs it nothing, one of half costs it a wave (#646)."""
+    task, lenses = task_and_lenses
+    design = result.designs[0]
+    combination = _combination_of(design, task, lenses)
+    where = (combination, np.array([design.gaps_mm]), np.array([design.pupil_distance_mm]))
+    bow = design.relay.bow_per_mm
+
+    def merit(limit):
+        return float(replace(task, largest_bow_per_mm=limit).trace_at(*where)[3][0])
+
+    assert merit(1.05 * bow) == pytest.approx(merit(np.inf), abs=2e-3)
+    assert merit(0.5 * bow) - merit(np.inf) == pytest.approx(1.0, rel=0.1)
 
 
 @pytest.mark.parametrize(("beam_mm", "fills"), [(2.0, 0.5), (5.2, 1.3)])

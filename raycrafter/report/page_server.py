@@ -34,6 +34,16 @@ SHOWN_SCRIPT = (
 )
 
 
+def with_file_save_button(page: str) -> str:
+    """A page that is opened from a file, with a Save button in its top bar that saves a copy
+    (``assets/save_file.js``). The copy is named after the page's title and today's date."""
+    name = download_name(page, datetime.now())
+    script = f'<script data-name="{name}">{read_asset("save_file.js")}</script>\n'
+    # Before the page's first script at the end of the body: none has changed the page yet.
+    first_script = '<script id="explanation-data"'
+    return with_save_button(page).replace(first_script, script + first_script, 1)
+
+
 class PageServer:
     """Serves one page until stopped; calls ``on_fetched`` and ``on_shown`` as the browser
     fetches and then shows it (from the server's thread).

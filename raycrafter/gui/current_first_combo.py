@@ -67,14 +67,29 @@ class CurrentFirstComboBox(QComboBox):
     def shown_text(self, option: QStyleOptionComboBox) -> str:
         """What the box shows of the text of ``option``: too long a text keeps its start and ends
         in "…", as right-aligned it would otherwise lose its start ("olarising")."""
+        return shortened(option.currentText, self.fontMetrics(), self._text_room_px(option))
+
+    def _text_room_px(self, option: QStyleOptionComboBox) -> int:
+        """How wide a text the box has room for."""
         room = self.style().subControlRect(
             QStyle.ComplexControl.CC_ComboBox,
             option,
             QStyle.SubControl.SC_ComboBoxEditField,
             self,
         )
-        room_px = room.width() - (TEXT_MARGIN_PX if self.list_shows_whole_entries else 0)
-        return shortened(option.currentText, self.fontMetrics(), room_px)
+        return room.width() - (TEXT_MARGIN_PX if self.list_shows_whole_entries else 0)
+
+    def width_for_entries(self) -> int:
+        """How wide the box must be to show any of its entries whole."""
+        self.ensurePolished()  # the style sheet's font and padding
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        metrics = self.fontMetrics()
+        longest_px = max(
+            (metrics.horizontalAdvance(self.itemText(row)) for row in range(self.count())),
+            default=0,
+        )
+        return longest_px + 1 + self.width() - self._text_room_px(option)
 
     def showPopup(self) -> None:
         """Open the list, as wide as the box (or its entries: ``list_shows_whole_entries``)."""

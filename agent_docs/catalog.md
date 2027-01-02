@@ -82,7 +82,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   (bench.md). Its black box stays "Pacific Optica Cousa" in files and is listed as "Cousa (maker's black box)"
   (`whitebox.LISTED_NAMES`). Tests `test_cousa`: the paper's numbers and the box's rays.
 - `l.whitebox` (`scan_mirror_distance_mm`: a scan lens box's scan mirror, in front of its body = its
-  input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_NUMERICAL_APERTURE` / `numerical_aperture`: its maker's NA (only the Cousa, 0.5), #595; `BOX_COLLAR_SETTING_MM` / `collar_setting_mm`: the glass and water its correction collar is fixed for, #595; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
+  input plane, where the vendor file has its stop, #529; `short_name`: the name without its maker, for the stamp on the drawings; `BOX_TRANSMISSION` / `transmission`: a box's measured whole-box transmission, #289; `BOX_NUMERICAL_APERTURE` / `numerical_aperture`: its maker's NA (Cousa 0.5, Avocado 0.6), #595; `BOX_COLLAR_SETTING_MM` / `collar_setting_mm`: the glass and water its correction collar is fixed for, #595; `BOX_INPUT_STOP_MM` / `input_stop` / `input_stop_diameter_mm`: the vendor file's stop on a box's input plane, put on `surrogate(...)`, #294, optics.md): vendor "Whitebox" (#266; Rob's choice, 2026-12-05, "for now"): vendors'
   black-box lenses as fitted surrogates (`c.black_box`), listed by maker and part number
   ("Thorlabs LSM54-850"), category `SCAN_LENSES`, `TUBE_LENSES` (TL200-2P2; placed flipped, `is_usually_flipped`, log), or `MICROSCOPE_OBJECTIVES` for "Pacific Optica
   Cousa" (405-1300 nm in two fitted bands that meet at 780 nm, #299; EFL 20.01 mm at 920 nm).
@@ -91,7 +91,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   `zmx_text` is empty: `c.placement.black_box_surfaces` makes the two flat surfaces from
   `body`. `surrogate(part_number)` (cached); `coating_range_nm` = the fitted wavelengths, `CatalogEntry.gaps_nm` the gaps between a surrogate's bands that do not meet (none for the packaged boxes; the browser's wavelength filter leaves a box out for a beam in one).
   Built by `package(folder)` from the evaluation's `blackbox_files/surrogates_range/*.json`,
-  each named in `KNOWN_BLACK_BOXES` (maker, category, family). Fitted to (deg, beam radius mm): Cousa 8.5, 13;
+  each named in `KNOWN_BLACK_BOXES` (maker, category, family). Fitted to (deg, beam radius mm): Avocado 14, 13 (two boxes of its maker's with the stop between them, fitted as one; its entrance pupil is 9.9 mm behind its front); Cousa 8.5, 13;
   FTH100-1064 24, 9; LSM04-BB 16, 5; LSM54-850 21, 6; SL50-2P2 16.5, 6; TL200-2P2 5, 16;
   LSM54-1050 24, 6 (the same optics as the LSM54-850 in Thorlabs' files: `SAME_OPTICS`, a
   search shows the two as one, `one_of_each`; its caveats are in `BOX_NOTES`,
@@ -185,7 +185,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
     for quality as built.
-  - `c.scan_lens_measures`: `refocus_evenly`, `measure_scan`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
+  - `c.scan_lens_measures`: `refocus_evenly`, `measure_as_asked`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
   - WAVELENGTHS ONE AT A TIME (#636), `ScanLensRequest.one_at_a_time`, as in the relay search (below): the combinations are searched twice
     (own focus, one focus), the shortlists taken in turn (`c.search_finish` `in_turn`, `strehl_together`, `TOGETHER_BUILT/LISTED`: shared with
     the relay), `put_scan_lens_on_bench` opens the middle wavelength in its own focus. The form has no "together" box; an older saved search may.
@@ -206,6 +206,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
 - `c.assembly_errors` (#611): an assembly off as one body in the tolerance analysis (`ToleranceSet.assemblies_as_one`, off by default): `bodies` by
   a key below 0 (`body_index`), `spread` (called by `perturbed`) gives its decentre and tilt to its lenses; those are then held to `CUSTOM_MACHINED` in `lens_tolerances`.
+  A sealed part (`c.sealed_parts`, bench.md, #639) is a body whatever that setting, also on a return pass (`sealed_bodies`), and its elements have no errors
+  of their own (`SEALED_BASIS`); set for any of them, decentre and tilt are the whole part's, what is inside is refused.
 - `c.lens_swap_builds` (#626): `builds_of_designs` of the lenses a swap lists (`LensSwapRequest.builds`, 40; the bench's own tolerances); near the
   diffraction limit (`NEAR_THE_LIMIT`) `_LensSwap._by_builds` puts them in order by the middle one (`LensAlternative.builds`, `LensSwapResult.is_by_builds`).
 - ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced
@@ -246,7 +248,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.relay_lists`: `searched_relays` (lists at each of `focal_grid`, `MIRROR_SHIFTS`, then polish, swaps, a third tube lens
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - WAVELENGTHS ONE AT A TIME (#636), `RelayRequest.one_at_a_time` (more than one, not `colours_together`): `Light.own_focus` sets the focus for each in the fast
-    trace; `focus_each_wavelength` does so for `DesignMeasures.strehl` (`strehl_in_one_focus`: as before). `c.wavelength_uses`: `judged_wavelengths` (a range of three -> its ends and the
+    trace; `judge_in_focus` does so for `DesignMeasures.strehl` (`strehl_in_one_focus`: as before). `c.wavelength_uses`: `judged_wavelengths` (a range of three -> its ends and the
     multiples of 40 nm), `uses_of` (each alone, every two, all). Each build is scored for all uses from the same rays: `BuildModel.strehl_in_groups`, `Builds.in_use`, `AsBuilt.in_one_focus`.
     `searched_relays(each_focused=True)` makes the lists once and refines them for both kinds; `TOGETHER_BUILT` / `TOGETHER_LISTED` relays best in one focus are built / listed too. The bench
     opened has the middle wavelength and its focus; the fixed beams beside it all of them in one. `c.report_in_use` `report_in_use(report, use)`: the report ranked anew for a use, no search (`ReportedDesign.uses`, `use_warning`). Test `test_wavelength_uses`.

@@ -26,7 +26,7 @@ from typing import Any
 
 from raycrafter.worker_process import WorkerProcess, worker_command
 
-MAX_RUNNING_JOBS = 2  # each takes a core for minutes
+MAX_RUNNING_JOBS = 2  # each takes a core for minutes, or several (``core.work_sharing``)
 # What a worker is fed that is not what the user or the agent asked for
 NO_INPUTS = {"state", "gap_names", "save_folder", "is_temporary", "designs_folder", "stop_file"}
 MAX_KEPT_JOBS = 20  # finished jobs kept for ``result``; the oldest are forgotten

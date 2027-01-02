@@ -5,7 +5,8 @@ What it holds follows the kind of light:
 - beams: a drop-down of the fields, then width, angle and offset. With scanners on the bench
   (which set the angle and offset, and allow one wavelength: #487) the angle and offset are
   not shown: a wavelength box takes their place (they share one slot, as wide as the wider, so
-  that nothing moves), and the width ends at the scanners' rated beam;
+  that nothing moves), and the width ends at the scanners' rated beam. The drop-down then names
+  each field by its scan angles (#645), and takes the room it needs from that slot;
 - object points: the drop-down, then height y and NA;
 - a light guide: the profile (Gaussian or uniform), what it draws (cones or beams), then core
   diameter and NA;
@@ -26,9 +27,9 @@ from PyQt6.QtWidgets import QDoubleSpinBox, QStackedWidget, QWidget
 
 from raycrafter.core import all_fields, scanners
 from raycrafter.core.analysis import StopSetValues
+from raycrafter.core.field_names import field_title
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.phantom_settings import emitter_in_use
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.gui.bar_controls import (
     BOX_HEIGHT_PX,
     RIGHT_ALIGNED,
@@ -128,6 +129,7 @@ class FieldSettings(QWidget):
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
         self.field_box.setToolTip("The field to change")
+        self.field_box.list_shows_whole_entries = True  # mirrors' names can be long (#645)
         self.field_box.activated.connect(self._on_field_chosen)
         layout.addWidget(self.field_box)
         self.profile_box = drop_down(PROFILE_BOX_WIDTH_PX)
@@ -271,6 +273,7 @@ class FieldSettings(QWidget):
         self._list_fields()
         light = state.selected_field
         scanning = kind == "beams" and scanners.has_scanners(state)
+        self._share_room(scanning)
         self.beam_slot.setCurrentIndex(1 if scanning else 0)
         if scanning:
             self.wavelength_box.blockSignals(True)
@@ -309,10 +312,30 @@ class FieldSettings(QWidget):
         self.field_box.clear()
         self.field_box.addItem("All fields", ALL_FIELDS)
         for index in range(len(state.fields)):
-            self.field_box.addItem(field_name(index), index)
+            self.field_box.addItem(field_title(state, index), index)
         chosen = ALL_FIELDS if self.all_chosen else state.selected_field_index
         self.field_box.setCurrentIndex(self.field_box.findData(chosen))
         self.field_box.blockSignals(False)
+
+    def _share_room(self, scanning: bool) -> None:
+        """With scanners, make the drop-down wide enough for the fields' names with their scan
+        angles, and the beams' slot, which then holds only the wavelength, narrower by as much:
+        the bar stays as wide, and picking a field moves nothing, as all have the same room."""
+        slot_px = self.beam_slot.sizeHint().width()
+        field_px = FIELD_BOX_WIDTH_PX
+        if scanning:
+            scanning_page = self.beam_slot.widget(1)
+            assert scanning_page is not None
+            most_px = field_px + slot_px - scanning_page.sizeHint().width()
+            field_px = min(max(field_px, self.field_box.width_for_entries()), most_px)
+        slot_px -= field_px - FIELD_BOX_WIDTH_PX
+        # The one that shrinks first: the bar must not be wider even for a moment
+        if field_px > self.field_box.width():
+            self.beam_slot.setFixedWidth(slot_px)
+            self.field_box.setFixedWidth(field_px)
+        else:
+            self.field_box.setFixedWidth(field_px)
+            self.beam_slot.setFixedWidth(slot_px)
 
     def _show_phantom(self) -> None:
         state = self.model.state

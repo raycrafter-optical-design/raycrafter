@@ -27,6 +27,7 @@ from raycrafter.core.expander_request import ExpanderRequest
 from raycrafter.core.expander_result import ExpanderDesign
 from raycrafter.core.expander_search import RATIO_SHOWN
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.focal_bow import over_the_bow_limit
 from raycrafter.core.focusing import FOCUS_ON_WAVEFRONT, comes_to_a_focus
 from raycrafter.core.found_on_bench import parallel_on_the_whole
 from raycrafter.core.imaging_request import ImagingRequest
@@ -44,14 +45,15 @@ from raycrafter.core.relay_measures import (
 )
 from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.relay_result import RelayDesign, over_the_wander_limit, relay_name
-from raycrafter.core.scan_lens_measures import measure_scan, refocus_evenly, scan_measures
+from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
 from raycrafter.core.scan_lens_request import ScanLensRequest, less_mirror_room
 from raycrafter.core.scan_lens_result import ScanDesign
 from raycrafter.core.scan_lens_search import put_scan_lens_on_bench
+from raycrafter.core.sealed_parts import is_gap_fixed, with_focus_as_set
 from raycrafter.core.search_finish import advise_designs
 from raycrafter.core.search_limits import compared_notes, space_and_pulse
 from raycrafter.core.search_report import OWN
-from raycrafter.core.searched_design import DesignMeasures, measure, refocus
+from raycrafter.core.searched_design import DesignMeasures, measure, measure_as_asked, refocus
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_result import FoundDesign
@@ -98,7 +100,7 @@ def tube_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, pupil_mm)
     refocus(state, light)
-    measures = measure(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     return FoundDesign(
@@ -120,7 +122,7 @@ def scan_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, mirror_mm)
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     scan = scan_measures(state, light, measures, catalog)
@@ -137,7 +139,9 @@ def scan_lens_judged(
             f"{request.scan_error_limit_percent:g} % that the designs found keep to"
         )
     common = _common(own, state, measures, mirror_mm, [*notes, *_light_notes(measures)], request)
-    return ScanDesign(**common, scan=scan)
+    design = ScanDesign(**common, scan=scan)
+    design.notes += over_the_bow_limit(design.bow_um, request.largest_bow_um)
+    return design
 
 
 def expander_judged(
@@ -156,6 +160,7 @@ def expander_judged(
         state, measures, expander, spacing = measure_expander(
             start, catalog, request.one_spacing, float("nan")
         )
+        state = with_focus_as_set(state, spacing.gap)
     except (ValueError, IndexError) as reason:
         raise ValueError(f"It cannot be judged: {reason}") from reason
     set_gap_mm = state.elements[spacing.gap + 1].z - state.elements[spacing.gap].back_z
@@ -198,6 +203,12 @@ def relay_judged(
     )
     if not (tube.focal_mm > 0.0 and math.isfinite(tube.focal_mm)):
         raise ValueError(NOT_PARALLEL)
+    between = (elements[scan_count - 1].assembly_id, elements[scan_count].assembly_id)
+    if between[0] == between[1] and between[0] in own.instruments:
+        raise ValueError(
+            "The focus between its scan lens and its tube lens is inside one part, whose lenses are at "
+            "a fixed distance"
+        )
     gap_mm = elements[scan_count].z - elements[scan_count - 1].back_z
     off_mm = gap_mm - scan.behind_mm - tube.in_front_mm
     if abs(off_mm) > FAR_OFF_MM:
@@ -250,14 +261,18 @@ def relay_judged(
         notes.append(_longer(relay.relay_length_mm, request.longest_mm))
     notes += _light_notes(measures)
     common = _common(own, state, measures, mirror_mm, notes, request, without_objective(state))
-    common["name"] = relay_name(own.parts, scan_count)
-    return RelayDesign(
+    scan_parts = sum(group[0] < scan_count for group in own.groups)
+    common["name"] = relay_name(own.parts, scan_parts)
+    design = RelayDesign(
         **common,
         next_mirror=request.next_mirror,
-        scan_count=scan_count,
+        scan_count=scan_parts,
         objective_distance_mm=onward_mm,
         relay=relay,
     )
+    bow_um = design.bow_um_with(request.objective_focal_mm)
+    design.notes += over_the_bow_limit(bow_um, request.largest_bow_um)
+    return design
 
 
 def _check_two_lenses(own: OwnLenses) -> None:
@@ -474,6 +489,10 @@ def _parallel_to_first_order(
     (mm)."""
     last_lens = max(place for place, each in enumerate(state.elements) if has_power(each))
     count = last_lens if gap is None else gap + 1
+    while count > 0 and is_gap_fixed(state, count - 1):  # inside a part: the gap in front of that
+        count -= 1
+    if count == 0:
+        return state, 0.0
     wavelength_nm = float(light.wavelengths_nm[light.reference])
     first = _foci(state.elements[:count], wavelength_nm)
     last = _foci(state.elements[count:], wavelength_nm)
@@ -509,15 +528,21 @@ def _relay_focused(
     """The relay with the image behind its ideal lens in focus; where that is clearly off the focal
     plane, with the gap between its halves set first, as the light is to leave parallel."""
     trial = copy.deepcopy(state)
+    every_field, selected = trial.fields, trial.selected_field_index
+    if not light.flat_field:  # then it need only be parallel straight on
+        trial.fields, trial.selected_field_index = every_field[: len(light.wavelengths_nm)], 0
     focus_relay(trial, light)
+    trial.fields, trial.selected_field_index = every_field, selected
     ideal = trial.elements[-1]
     assert isinstance(ideal, PlacedLens) and ideal.paraxial_focal_length_mm is not None
     off_mm = trial.image_z - ideal.z - ideal.paraxial_focal_length_mm
     if abs(off_mm * spacing_per_focus(trial, tube_focal_mm)) <= FOCUSED_WITHIN_MM:
+        focus_relay(trial, light)
         return trial
     found, apart_mm = parallel_on_the_whole(state, light, scan_count)
     if apart_mm == 0.0:
         raise ValueError(NOT_PARALLEL)
+    focus_relay(found, light)
     return found
 
 
@@ -602,8 +627,15 @@ def _moved_notes(own: OwnLenses, state: OpticalState, gap: int) -> list[str]:
     is_mm = state.elements[gap + 1].z - state.elements[gap].back_z
     if abs(is_mm - was_mm) < 0.05:
         return []
+    part = next(number for number, group in enumerate(own.groups) if gap in group)
+    name = own.parts[part].part_number
+    if gap != own.groups[part][-1]:
+        return [
+            f"The {name} is focused {is_mm - was_mm:+.2f} mm from where it is on its bench: so the light "
+            "leaves parallel"
+        ]
     return [
-        f"The distance behind {own.parts[gap].part_number} is {is_mm:.2f} mm here, not {was_mm:.2f} mm as on its "
+        f"The distance behind {name} is {is_mm:.2f} mm here, not {was_mm:.2f} mm as on its "
         "bench: so the light leaves parallel"
     ]
 
@@ -624,12 +656,14 @@ def _common(
     parts = own.parts
     # None for the user's own lens, or one that is no longer sold
     entries = [
-        catalogue_entry(lens)
-        if isinstance(lens, PlacedMirror)
+        None
+        if len(group) > 1  # a part in one housing: no lens of the catalogue
+        else catalogue_entry(lens)
+        if isinstance(lens := own.lenses[group[0]], PlacedMirror)
         else catalog.get(lens.part_number, lens.vendor or None)
-        for lens in own.lenses
+        for group in own.groups
     ]
-    lenses = state.elements[: len(own.lenses)]
+    ends = [(state.elements[group[0]], state.elements[group[-1]]) for group in own.groups]
     return {
         "kind": OWN,
         "name": own.name,
@@ -638,7 +672,9 @@ def _common(
             math.nan if entry is None else float(entry.focal_length) for entry in entries
         ],
         "coatings": ["" if entry is None else entry.coating for entry in entries],
-        "gaps_mm": [float(back.z - front.back_z) for front, back in zip(lenses, lenses[1:])],
+        "gaps_mm": [
+            float(behind.z - front.back_z) for (_, front), (behind, _) in zip(ends, ends[1:])
+        ],
         "pupil_distance_mm": in_front_mm,
         "suppliers": sorted({part.vendor for part in parts if part.vendor}),
         "merit_waves": None,

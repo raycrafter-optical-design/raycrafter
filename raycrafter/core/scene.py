@@ -65,6 +65,7 @@ from raycrafter.core.cube_ways import aside_in_space, dashes, strength
 from raycrafter.core.detector_parts import DetectorPart, housing_profile_mm, part_of
 from raycrafter.core.element_drawing import aperture_blade_mm, aperture_radius_mm, objective_shape
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_name
 from raycrafter.core.fold_mirrors import (
     face_axes,
     face_sag_mm,
@@ -84,7 +85,6 @@ from raycrafter.core.plate_tilt import rotation_xy
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
     detector_outline,
-    field_name,
     source_caption,
 )
 from raycrafter.core.prescription import (
@@ -333,14 +333,13 @@ def lens_object(lens: PlacedLens) -> SceneObject:
     elif lens.is_objective:
         # A snout and a barrel, turned about the axis (as the side view draws it)
         shape = objective_shape(lens)
-        meshes = [
-            _revolve(
-                np.array([0.0, shape.front_radius, shape.barrel_radius, shape.barrel_radius, 0.0]),
-                np.array(
-                    [shape.front_z, shape.front_z, shape.shoulder_z, shape.back_z, shape.back_z]
-                ),
-            )
-        ]
+        radii = np.array([0.0, shape.front_radius, shape.barrel_radius, shape.barrel_radius, 0.0])
+        ends_z = np.array(
+            [shape.front_z, shape.front_z, shape.shoulder_z, shape.back_z, shape.back_z]
+        )
+        # From the smaller z on, so that the normals point out whichever way round it is
+        order = slice(None, None, -1 if lens.flipped else 1)
+        meshes = [_revolve(radii[order], ends_z[order])]
         lines = [
             circle(shape.front_radius, shape.front_z),
             circle(shape.barrel_radius, shape.shoulder_z),

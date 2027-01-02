@@ -283,3 +283,40 @@ def test_the_footprint_surface_and_tab_stay_across_a_switch(window):
     assert panel.chosen_key == chosen
     assert window.tabs_holding(panel).currentWidget() is panel
     assert panel.surface_box.currentText() == "Image plane"
+
+
+def test_an_open_report_is_told_the_new_name_of_a_design(window, monkeypatch):
+    """The report's title names the design where there are several; renaming changes no bench."""
+    titles = []
+    monkeypatch.setattr(
+        window.reports, "design_settled", lambda: titles.append(window.reports.report_title())
+    )
+    model = window.model
+    model.add_named_design("First")
+    model.state.image_z += 1.0
+    model.add_named_design("Second")
+    monkeypatch.setattr(window.design_bar, "ask_name_and_note", lambda *_: ("Renamed", ""))
+    window.design_bar.edit()
+    assert titles[-1].endswith(": Renamed")
+
+
+@pytest.mark.parametrize("lock_focus", [False, True])
+def test_switching_saved_designs_does_not_say_edited(window, monkeypatch, tmp_path, lock_focus):
+    window.lock_focus_button.setChecked(lock_focus)
+    settle(window)
+    keep(window, monkeypatch, "Straight")
+    window.model.state.fields[0].angle_deg = 1.0
+    settle(window)
+    keep(window, monkeypatch, "Tilted")
+    window.model.save_project(tmp_path / "two.raycrafter")
+    for name in ("Straight", "Tilted", "Straight"):
+        window.design_bar.choose(name)
+        settle(window)
+        window.files.update_title()
+        assert "(edited)" not in window.side_view.document_name.full_name, name
+        assert not window.isWindowModified(), name
+
+    window.model.state.fields[0].angle_deg = 3.0
+    settle(window)
+    window.files.update_title()
+    assert window.isWindowModified()

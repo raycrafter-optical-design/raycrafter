@@ -61,6 +61,11 @@ field, cut or not, which is close enough to find a minimum. A gap is kept at lea
 ``MIN_COMPENSATOR_GAP_MM`` wider than where its facing surfaces would touch, and within
 ``GAP_SEARCH_SPAN_MM`` of its nominal length.
 
+**Each point in its own focus** (``FieldGrid.own_focus``, #646): the image plane is set as above, but
+each point of the field is then judged at its own best focus (``own_focus``), so that field
+curvature and a tilted focal plane, which a scanning microscope in thick tissue does not mind, do
+not count. A gap to shim is set for the mean of the variances at those foci.
+
 **Other effects** measured on each build, at the first criterion wavelength: the focal
 surface (each field's best focus, at where its chief ray lands; its tilt as a plane fitted to
 them, and its peak-to-valley with and without that tilt), where the axis is imaged, the chief
@@ -85,6 +90,11 @@ from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
 from raycrafter.core.field_sweep import why_no_sweep
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.own_focus import (
+    at_own_focus,
+    best_common_focus_mm,
+    ignores_field_curvature,
+)
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors, moved_light, perturbed
 from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.state import (
@@ -119,7 +129,6 @@ LINE_POINTS = tuple(point for point in GRID_POINTS if point[0] == 0.0)
 FULL_PLUS_Y, FULL_MINUS_Y = (0.0, 1.0), (0.0, -1.0)
 STREHL_PUPIL_SAMPLES = SWEEP_PUPIL_SAMPLES  # rays across the pupil, as the window's sweep
 SEARCH_PUPIL_SAMPLES = 25  # fewer while a gap is searched for: 1 to 2 % on the RMS
-REFOCUS_POINTS = 2001  # planes tried between the fields' own best foci
 REFOCUS_TOLERANCE_MM = 0.001
 # Nor may it cost more Strehl ratio than this: behind an objective of NA 0.67, whose depth of focus
 # is 2 um, 1 um costs a quarter (#593)
@@ -161,6 +170,9 @@ class FieldGrid:
     sets_object : bool
         True if the object is brought to its best distance in every build, before the image plane is:
         in a design that magnifies, as anybody focuses a microscope (``magnifies_object``, #611).
+    own_focus : bool
+        True if each point is judged at its own best focus, so that field curvature and a tilted focal
+        plane do not count as blur (``own_focus``, #646); False for one flat plane.
     """
 
     lights: list[AnyField]
@@ -169,6 +181,7 @@ class FieldGrid:
     max_angle_deg: float
     field_index: int
     sets_object: bool = False
+    own_focus: bool = False
 
     def light_number(self, point: int, wavelength: int = 0) -> int:
         """The place in ``lights`` of a point at a wavelength (by their numbers)."""
@@ -225,6 +238,11 @@ class BuildResult:
     half_field_mm : float
         Half the distance between the images of the full field in +y and -y (with scanners,
         the ends of the fast scanner's scan, in whichever direction it scans).
+    other_way_strehl : float
+        The lowest Strehl ratio over the fields judged the other way (``FieldGrid.own_focus``): on one
+        flat plane if each point has its own focus, else at each point's own focus. The
+        difference is what field curvature and the tilt of the focal plane cost (#642, #646). NaN
+        unless ``evaluate_build`` is asked for it (``with_other_way``).
     through : numpy.ndarray
         The share of each field's light that no rim or aperture stops (0 to 1; #611).
     """
@@ -244,6 +262,7 @@ class BuildResult:
     axis_image_um: tuple[float, float] = (float("nan"), float("nan"))
     axis_angle_deg: float = float("nan")
     half_field_mm: float = float("nan")
+    other_way_strehl: float = float("nan")
     through: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
@@ -261,6 +280,10 @@ class BuildResult:
         unconverged = {} if self.refocus_converged else {"refocus_converged": False}
         return {
             "worst_strehl": self.worst_strehl,
+            "ignores_field_curvature": grid.own_focus,
+            "worst_strehl_judged_the_other_way": (
+                None if math.isnan(self.other_way_strehl) else self.other_way_strehl
+            ),
             "fields": [
                 {
                     "x_field": grid.points[number % len(grid.points)][0],
@@ -330,7 +353,13 @@ def field_grid(
         for point in points
     ]
     grid = FieldGrid(
-        lights, points, wavelengths, max_angle_deg, field_index, magnifies_object(state)
+        lights,
+        points,
+        wavelengths,
+        max_angle_deg,
+        field_index,
+        magnifies_object(state),
+        ignores_field_curvature(state),
     )
     (axis_wave,) = trace_wavefronts(state, [lights[0]], SEARCH_PUPIL_SAMPLES)
     if axis_wave.unavailable_reason:
@@ -431,6 +460,7 @@ def evaluate_build(
     grid: FieldGrid,
     errors: Mapping[int, ElementErrors],
     compensator_gaps: list[int] = (),  # type: ignore[assignment]
+    with_other_way: bool = False,
 ) -> BuildResult:
     """One build: the design with ``errors`` (by element index), its compensator gaps
     shimmed and its image plane refocused, then measured (see the module docstring).
@@ -446,6 +476,8 @@ def evaluate_build(
         ``perturbation.SOURCE_INDEX`` (its decentre and tilt move the grid's light).
     compensator_gaps : list of int
         Element indices of the gaps to shim; empty to refocus only.
+    with_other_way : bool
+        Work out ``BuildResult.other_way_strehl`` too.
     """
     errors = dict(errors)
     source_errors = errors.get(SOURCE_INDEX)
@@ -472,7 +504,7 @@ def evaluate_build(
     waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES)
     converged = False
     for _step in range(REFOCUS_MOST_STEPS + 1):
-        shift_mm = _best_common_focus(waves)
+        shift_mm = best_common_focus_mm(waves)
         near_mm = _refocus_tolerance_mm(waves, shift_mm) if math.isfinite(shift_mm) else 0.0
         if not math.isfinite(shift_mm) or abs(shift_mm) < near_mm:
             converged = True  # (no light: nothing to refocus, as before)
@@ -484,7 +516,7 @@ def evaluate_build(
             break  # the plane cannot go where the step asks (an evaluation plane at its limit)
         build = moved
         waves = judged_waves(evaluated_state(build), grid.lights, STREHL_PUPIL_SAMPLES, waves)
-    result = _measured(evaluated_state(build), grid, waves, gap_changes)
+    result = _measured(evaluated_state(build), grid, waves, gap_changes, with_other_way)
     result.gaps_at_limit = gaps_at_limit
     result.object_change_mm = object_mm
     result.refocus_converged = converged
@@ -561,7 +593,7 @@ def _set_gap(
         )
         if gap_index == SOURCE_INDEX:
             return _mean_variance_here(waves)
-        return _mean_variance_at_best_focus(waves)
+        return _mean_variance_at_best_focus(waves, len(grid.points) if grid.own_focus else 1)
 
     best = best_change_mm(merit, lowest, highest, step_mm, near_mm)
     return best, min(best - lowest, highest - best) < near_mm
@@ -644,13 +676,18 @@ def _lit(waves: list[PupilWave]) -> list[PupilWave]:
     return [wave for wave in waves if not wave.unavailable_reason and wave.phase_mm.size > 3]
 
 
-def _mean_variance_at_best_focus(waves: list[PupilWave]) -> float:
+def _mean_variance_at_best_focus(waves: list[PupilWave], groups: int = 1) -> float:
     """The mean wavefront variance over the fields with the image plane where that mean is
-    smallest; infinite if a field has no light."""
+    smallest; infinite if a field has no light. ``groups``: how many planes there are, one for every
+    so many-th field: the number of points, where each has a focus that its wavelengths share."""
     if len(_lit(waves)) < len(waves):
         return float("inf")
-    a, b, c = np.sum([wave.focus_parabola() for wave in waves], axis=0)
-    return float((a - b * b / c) / len(waves)) if c > 0.0 else float(a / len(waves))
+    parabolas = np.array([wave.focus_parabola() for wave in waves])
+    total = 0.0
+    for group in range(groups):
+        a, b, c = parabolas[group::groups].sum(axis=0)
+        total += a - b * b / c if c > 0.0 else a
+    return float(total / len(waves))
 
 
 def _mean_variance_here(waves: list[PupilWave]) -> float:
@@ -676,26 +713,12 @@ def _refocus_tolerance_mm(waves: list[PupilWave], shift_mm: float) -> float:
     return nearest_mm
 
 
-def _best_common_focus(waves: list[PupilWave]) -> float:
-    """How far to move the image plane (mm) for the best worst Strehl ratio of the fields,
-    estimated from their wavefront errors as ``exp(-(2 pi rms)^2)`` (Marechal): the plane
-    with the smallest largest variance. NaN if no field has light."""
-    parabolas = np.array([wave.focus_parabola() for wave in _lit(waves)])
-    if not parabolas.size:
-        return float("nan")
-    a, b, c = parabolas.T
-    own_best = np.where(c > 0.0, -b / np.where(c > 0.0, c, 1.0), 0.0)
-    # The worst field's variance is lowest between the fields' own best foci.
-    low, high = float(own_best.min()), float(own_best.max())
-    if not high > low:
-        return low
-    shifts = np.linspace(low, high, REFOCUS_POINTS)
-    variance = a[:, None] + 2.0 * b[:, None] * shifts + c[:, None] * shifts**2
-    return float(shifts[np.argmin(variance.max(axis=0))])
-
-
 def _measured(
-    build: OpticalState, grid: FieldGrid, waves: list[PupilWave], gap_changes: list[float]
+    build: OpticalState,
+    grid: FieldGrid,
+    waves: list[PupilWave],
+    gap_changes: list[float],
+    with_other_way: bool = False,
 ) -> BuildResult:
     """The result of a build whose image plane is set, from its waves there."""
     strehl = np.full(len(waves), NO_STREHL)
@@ -720,6 +743,19 @@ def _measured(
         rms[number] = wave.rms_waves
         if wave.is_resolved:
             strehl[number] = wave.strehl(over_quadrature=True)[0]
+    other_way = strehl
+    if grid.own_focus or with_other_way:
+        own_strehl, own_rms = _at_own_foci(waves, len(grid.points))
+        # The search for a peak has its limits: a point is never worse in its own focus, which its
+        # wavelengths share
+        points = len(grid.points)
+        for point in range(points):
+            here = slice(point, None, points)
+            if strehl[here].min() > own_strehl[here].min():
+                own_strehl[here] = strehl[here]
+        other_way = own_strehl
+        if grid.own_focus:
+            strehl, rms, other_way = own_strehl, own_rms, strehl
     result = BuildResult(
         strehl=strehl,
         rms_waves=rms,
@@ -730,6 +766,8 @@ def _measured(
             [0.0 if wave.unavailable_reason else wave.fraction_through for wave in waves]
         ),
     )
+    if with_other_way:
+        result.other_way_strehl = float(other_way.min())
     first = waves[: len(grid.points)]  # at the first wavelength
     _measure_focal_surface(result, build, first)
     axis = first[AXIS_POINT]
@@ -745,6 +783,17 @@ def _measured(
             np.hypot(*np.subtract(plus.chief_point_mm, minus.chief_point_mm))
         )
     return result
+
+
+def _at_own_foci(waves: list[PupilWave], points: int) -> tuple[np.ndarray, np.ndarray]:
+    """The Strehl ratio and RMS wavefront error of every field with each of the ``points`` in its
+    own best focus, which its wavelengths share (``own_focus.at_own_focus``)."""
+    strehl, rms = np.full(len(waves), NO_STREHL), np.full(len(waves), np.nan)
+    for point in range(points):
+        found = at_own_focus(waves[point::points])
+        strehl[point::points] = np.nan_to_num(found.strehl, nan=NO_STREHL)
+        rms[point::points] = found.rms_waves
+    return strehl, rms
 
 
 def _measure_focal_surface(

@@ -17,9 +17,10 @@ allowed loss) against its tolerance: **must** if the limit is below the toleranc
 if it is within ``CARE_FACTOR`` times it, **relaxed** otherwise or if no limit was found.
 
 **Shims.** A gap is worth making adjustable (``ShimAdvice.helps``) if setting it wins at least
-``AUTO_PICK_GAIN`` of Strehl ratio in the median or the 9-in-10 build, or as large a share of
-diffraction-limited builds, over the same builds with refocus alone. Where many builds put it at
-the end of the range it may be set in, its range is that limit, not what they need
+``WORTH_STREHL`` of Strehl ratio in the median or the 9-in-10 build, or as large a share of
+diffraction-limited builds, over the same builds with refocus alone, and that gain is not chance:
+it is above 0 in 97.5 % of the ways of drawing the builds again (``_is_beyond_chance``, #641).
+Where many builds put it at the end of the range it may be set in, its range is that limit, not what they need
 (``ShimAdvice.runs_to_limit``).
 
 **A design blurred before any error** (``ToleranceAdvice.design_is_blurred``): below
@@ -36,9 +37,11 @@ from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
-from raycrafter.core.tolerance_analyses import AUTO_PICK_GAIN, TWIN_OF, HolderLimit, ToleranceResult
+from raycrafter.core.tolerance_adjustments import WORTH_STREHL
+from raycrafter.core.tolerance_analyses import TWIN_OF, HolderLimit, ToleranceResult
 
 DIFFRACTION_LIMITED_STREHL = 0.8  # Marechal's criterion
+REDRAWS = 1000  # of the builds, to tell what a shim wins from chance (``_is_beyond_chance``)
 CARE_FACTOR = 2.0  # a limit within this many times the tolerance needs care
 # Below this the image is far from its diffraction limit, and the ratio says little of its quality.
 LEAST_STREHL_TO_JUDGE = 0.1
@@ -67,6 +70,17 @@ class HolderAdvice:
     limit: float | None
     strehl_change: float  # at the tolerance, with compensators
     status: str  # MUST, CARE or RELAXED
+    # An angle of a mirror (#642): what fine alignment leaves of it; None for every other error
+    fine_tolerance: float | None = None
+
+    @property
+    def is_met_by_fine_alignment(self) -> bool:
+        """True for an error over its limit as assumed, but within it after fine alignment."""
+        return (
+            self.fine_tolerance is not None
+            and self.limit is not None
+            and self.fine_tolerance <= self.limit < self.tolerance
+        )
 
 
 @dataclass
@@ -84,7 +98,7 @@ class ShimAdvice:
     yield_gain: float
     median_gain: float
     nine_in_ten_gain: float
-    helps: bool  # False: it wins nothing, so it need not be adjustable
+    helps: bool  # False: it wins too little, so it need not be adjustable
     at_limit_share: float  # builds that put it at the end of the range it may be set in
 
     @property
@@ -108,6 +122,19 @@ class ToleranceAdvice:
     design_is_blurred: bool = False
     holders: list[HolderAdvice] = field(default_factory=list)
     shims: list[ShimAdvice] = field(default_factory=list)
+    # As ``nine_in_ten_strehl`` and ``median_strehl``, after fine alignment of the mirrors (#642); NaN
+    # where that was not simulated
+    fine_nine_in_ten: float = float("nan")
+    fine_median: float = float("nan")
+    # True: each scan point was judged at its own best focus, so that field curvature and tilt do
+    # not count; False: all on one flat plane (#646)
+    ignores_field_curvature: bool = False
+    # As ``nine_in_ten_strehl`` and ``median_strehl``, judged the other way of those two
+    other_way_nine_in_ten: float = float("nan")
+    other_way_median: float = float("nan")
+    # How far the best foci of the scan spread in the sample in 9 builds in 10 (um), however it is
+    # judged; NaN where no mirror scans (``focal_bow``)
+    bow_at_sample_90_um: float = float("nan")
     focal_tilt_90_mrad: float = float("nan")
     edge_defocus_90_um: float = float("nan")  # what that tilt puts the edge of the field out
     focal_flatness_design_um: float = float("nan")
@@ -163,12 +190,20 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         focal_flatness_design_um=design.focal_flatness_um,
         half_field_mm=design.half_field_mm,
         design_through=design.worst_through,
+        ignores_field_curvature=result.grid.own_focus,
     )
     if share is None or monte_carlo is None:
         return advice
     advice.shims = _shims(result)
     advice.nine_in_ten_through = _percentile(monte_carlo.worst_through, 10)
     advice.median_through = _percentile(monte_carlo.worst_through, 50)
+    if result.fine_alignment is not None:
+        advice.fine_nine_in_ten = _percentile(result.fine_alignment.worst_strehl, 10)
+        advice.fine_median = _percentile(result.fine_alignment.worst_strehl, 50)
+    advice.other_way_nine_in_ten = _percentile(monte_carlo.other_way_strehl, 10)
+    advice.other_way_median = _percentile(monte_carlo.other_way_strehl, 50)
+    bow_mm = _percentile(monte_carlo.focal_pv_um, 90) / 1000.0
+    advice.bow_at_sample_90_um = bow_mm * result.sample_um_per_mm
     tilt = _largest_90(monte_carlo.focal_tilt_mrad)
     advice.focal_tilt_90_mrad = tilt
     advice.edge_defocus_90_um = tilt * design.half_field_mm  # mrad x mm = um
@@ -207,6 +242,7 @@ def _holders(result: ToleranceResult) -> list[HolderAdvice]:
                 limit=limit.limit,
                 strehl_change=rows[key].strehl_change,
                 status=_status(limit),
+                fine_tolerance=limit.term.fine_tolerance,
             )
         )
     return advice
@@ -232,7 +268,10 @@ def _shims(result: ToleranceResult) -> list[ShimAdvice]:
         with_shims = monte_carlo.percentiles(monte_carlo.worst_strehl)
         without = monte_carlo.percentiles(monte_carlo.refocus_only_worst_strehl)
         nine_in_ten_gain, median_gain = with_shims[0] - without[0], with_shims[1] - without[1]
-        helps = max(gain, median_gain, nine_in_ten_gain) >= AUTO_PICK_GAIN
+        gains = _gains(monte_carlo.worst_strehl, monte_carlo.refocus_only_worst_strehl)
+        helps = _is_beyond_chance(
+            gains, monte_carlo.worst_strehl, monte_carlo.refocus_only_worst_strehl
+        )
     shims = []
     for number, gap_index in enumerate(result.compensator_gaps):
         changes = monte_carlo.gap_changes_mm[:, number]
@@ -253,6 +292,34 @@ def _shims(result: ToleranceResult) -> list[ShimAdvice]:
             )
         )
     return shims
+
+
+def _gains(shimmed: np.ndarray, refocused: np.ndarray) -> np.ndarray:
+    """What the shims win: in the 9-in-10 build, the median, and the share diffraction-limited.
+    The builds are along the last axis."""
+
+    def measures(strehl: np.ndarray) -> np.ndarray:
+        return np.stack(
+            [
+                np.percentile(strehl, 10, axis=-1),
+                np.median(strehl, axis=-1),
+                np.mean(strehl >= DIFFRACTION_LIMITED_STREHL, axis=-1),
+            ]
+        )
+
+    return measures(shimmed) - measures(refocused)
+
+
+def _is_beyond_chance(gains: np.ndarray, shimmed: np.ndarray, refocused: np.ndarray) -> bool:
+    """True if one of ``gains`` is worth having and would be there with other builds too: the
+    builds are drawn again from themselves (a bootstrap), each with its two Strehl ratios."""
+    generator = np.random.default_rng(0)  # the same report every time
+    drawn_gains = []
+    for _redraw in range(REDRAWS):  # one by one: together 20,000 builds take 500 MB
+        drawn = generator.integers(0, len(shimmed), len(shimmed))
+        drawn_gains.append(_gains(shimmed[drawn], refocused[drawn]))
+    least = np.percentile(drawn_gains, 2.5, axis=0)
+    return bool(np.any((gains >= WORTH_STREHL) & (least > 0.0)))
 
 
 def _percentile(values: np.ndarray, percent: float) -> float:

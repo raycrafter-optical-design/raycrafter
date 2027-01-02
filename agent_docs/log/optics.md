@@ -537,3 +537,35 @@ D: `trace_through` in place of `optic.surfaces.trace`: the same numbers and reco
 shared between up to 4 short-lived threads where there are many.
 W: 120 surfaces cost 20 ms of Python per trace, some 20 times per change. Fourteen benches compared before and after: identical to the last bit.
 X: fewer rays, or remembering more results: neither was needed. Kept threads: a process forked later would miss them.
+
+### 270101 Slow work is shared between processes, not threads or a GPU (#644, Rob)
+D: worker processes of our own (`c.work_sharing`), as many as the fast cores but one and the free memory allow, for the searches and the tolerance analysis. The results do not depend on their number.
+W: a relay search used one core of an M2: 691 s, now 347 s with three workers. Tracing blocks of rays: three processes 2.2 x, four 2.1 x, four threads 1.6 x. Adding up wavefronts, the part for a GPU, is 5 %.
+X: `multiprocessing` (runs the user's script again, and leaves workers behind when killed); splitting the moves of the gaps (`polish`) by rows: the last digits changed with the size of the batch.
+N: with little free memory all is done in one process, as before. Light searches have threads of their own.
+
+### 270102 Scan positions are named x and y, the directions the beam moves in (#645, Rob)
+D: "Field 1: x=-10.00°, y=0.00°" in the window's lists and plot titles; the number stays. The mirrors' names where x and y do not tell them apart.
+W: "Field 1" said nothing of where it is, and element names ("Scanning mirror" twice) not which is which. Until now names avoided x and y on purpose, as "x" might be taken for a mirror's own axis.
+D: over 30 degrees from both axes counts as neither; chosen by the worker.
+D: on x and y, + is the beam moving to +x / +y as it leaves the mirror (`axis_signs`), everywhere an angle is shown beside those names; the sweeps trace the angle as set. Rob was told, and has not answered.
+W: a galvo pair's second mirror goes to -y at a positive angle, so the 2D map was upside down.
+
+### 270102 The datasheet objective is turned round by `flipped`, and is the sine lens with limits (#648)
+D: `PlacedLens.flipped`, as of any lens, written only where true. Every place that turns, copies, undoes or compares lenses reads it already; `AplanaticObjective` stays the datasheet, the same both ways. Saved benches load as they were; an older RayCrafter refuses only a turned one.
+D: a new one faces the sample if the light is beams and a lens or a mirror is in front of it (not a cover glass or an iris alone: those stand at the sample of a dipping objective). Its field limit holds for the ray travelled backwards.
+X: a field of `AplanaticObjective`: a second flag for one thing, which a flip of an assembly would miss.
+
+### 270102 A beam off the middle of the back aperture: the sample sees less of some errors, truly (#648)
+D: nothing is changed. Galvo pair and Plossls, fast mirror 10 deg, beam 4.2 mm off the middle of a 12 mm objective: RMS 0.106 waves in front, 0.101 in water, 0.095 in air (Strehl 0.65, 0.68, 0.71).
+W: the cone is then tilted, and moving the sample along z takes out C (1 + t^2) along the tilt for C across it (t its tangent). So focus also cancels or adds astigmatism. Only the focus term does it: the front's own wave, with sqrt(n^2 - p^2) in place of r^2 as focus, gives 0.68 and 0.71; for a beam on the middle all agree to 0.001.
+N: `test_refocusing_light_off_the_middle_of_the_back_aperture_costs_astigmatism` has the closed form.
+
+### 270102 A water objective in air focuses outside its housing (#648, Rob)
+D: in a medium other than its own, a turned objective has a real front: the datasheet's index inside, refraction at a flat face the working distance from the focus. In the right medium nothing changes. No working distance stated: the one drawn (`UNSTATED_WORKING_DISTANCE`).
+W: n f with the gap's n put the focus of a 12 mm water objective with 3 mm of WD 1 mm inside it in air; a real one's moves in by about a millimetre. The same tracing gives the wrong medium's spherical aberration (5 waves there).
+X: filling the gap with the objective's medium when it is placed: Rob decided against it (261207, `c.immersion`). X: a second surface for the front: many places count one surface for an ideal lens.
+N: the unturned objective (light from the sample) still takes its datasheet's index whatever the gap holds, with the warning.
+
+### 270102 The bench shows where a scan's beams move least (Rob)
+D: a key plane, "least beam walk", that an objective's back aperture snaps to; its F is tagged "F, back aperture", and the blades are drawn. W: Rob had to place the objective by the footprint plot: aberrations of the scan optics put the plane 13 mm short of 1f on his bench.

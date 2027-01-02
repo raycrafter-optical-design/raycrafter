@@ -26,6 +26,7 @@ from raycrafter.core.dispersion import compute_dispersion_spectrum
 from raycrafter.core.distortion import DistortionResult, compute_distortion
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.field_colours import field_colours, wavelength_colours
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import (
     BackApertureResult,
     FootprintResult,
@@ -74,6 +75,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
+from raycrafter.core.scan_map import GRID_SIZES, compute_scan_map
 from raycrafter.core.scan_view import scan_views
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
@@ -127,14 +129,21 @@ def new_axes(figure_size: tuple, margins: dict, x_label: str, y_label: str):
     return figure, axes
 
 
-def figure_to_inline_svg(figure: Figure) -> str:
-    """Render a matplotlib figure to an SVG string that scales to the width of its container."""
+CROP_PADDING_IN = 0.03  # left round a cropped figure
+
+
+def figure_to_inline_svg(figure: Figure, crop: bool = True) -> str:
+    """Render a matplotlib figure to an SVG string that scales to the width of its container.
+
+    ``crop`` leaves out the empty margins round what is drawn, so that the plot fills its card.
+    Plots side by side that must share a scale are not cropped (each would be by its own labels)."""
     global _figure_counter
     _figure_counter += 1
     rcParams["svg.hashsalt"] = f"figure-{_figure_counter}"  # unique clip-path ids per figure
 
     buffer = io.StringIO()
-    figure.savefig(buffer, format="svg", transparent=True)
+    cropped = {"bbox_inches": "tight", "pad_inches": CROP_PADDING_IN} if crop else {}
+    figure.savefig(buffer, format="svg", transparent=True, **cropped)
     svg_text = buffer.getvalue()
 
     # Drop the XML header and doctype, and the fixed width and height so CSS controls the size.
@@ -721,7 +730,8 @@ def draw_pupil_power(result: BackApertureResult) -> Figure:
         )
     low = min(float(np.nanmin(values, initial=100.0)) for _n, values, _c, _d in curves)
     axes.set_ylim(max(0.0, low - 10.0), 102.0)
-    axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
+    if len(curves) > 1:  # the card's subtitle names a single one
+        axes.legend(frameon=False, fontsize=9, labelcolor=palette.TEXT, loc="lower center")
     return figure
 
 
@@ -799,6 +809,7 @@ PLOT_KINDS = (
     "two_photon",
     "two_photon_scan",
     "wavefront_vs_field",
+    "scan_map",
     "colour_spot",
     "colour_mtf",
     "focal_shift",
@@ -850,6 +861,7 @@ EVALUATION_PLANE_PLOTS = (
     "two_photon",
     "two_photon_scan",
     "wavefront_vs_field",
+    "scan_map",
     "colour_spot",
     "colour_mtf",
     "focal_shift",
@@ -861,6 +873,18 @@ EVALUATION_PLANE_PLOTS = (
     "seidel",  # the sums of the surfaces in front of the plane (#249)
     "zernike",
     "zernike_triangle",
+)
+# The plots that swing the selected field: with scanners, along one line of the scan (#645).
+SWEEP_PLOTS = (
+    "field_curvature",
+    "distortion",
+    "footprint",
+    "rms_vs_field",
+    "vignetting",
+    "two_photon_scan",
+    "wavefront_vs_field",
+    "pupil_walk",
+    "pupil_power",
 )
 EVALUATION_CAPTION_TOP = 0.9  # of the figure's height: room left above the plot for the caption
 
@@ -892,20 +916,37 @@ def draw_named_plot(
     A picture of the image (``fold_path.ORIENTED_PLOTS``) says, in a footnote, if the folds
     of the design make the real image a mirror image of it. The plots of
     ``EVALUATION_PLANE_PLOTS`` are worked out at the evaluation plane while it is separate, and
-    say so at the top (#245).
+    say so at the top (#245). On a bench that scans, those of ``SWEEP_PLOTS`` say in a footnote
+    which line of the scan they follow (``field_names.scan_line``).
     """
     caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
-    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams, choices)
-    if caption:  # so that no one takes it for the image plane
-        figure.text(
-            0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
-        )
-        figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
-    note = image_orientation_text(state) if kind in ORIENTED_PLOTS else ""
-    if note:
-        figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
-        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
+    drawn_state = evaluated_state(state) if caption else state
+    figure = _draw_plot(drawn_state, kind, fill_beams, choices)
+    add_evaluation_caption(figure, caption)
+    notes = [image_orientation_text(state)] if kind in ORIENTED_PLOTS else []
+    if kind in SWEEP_PLOTS:  # which line of a scan it follows (#645)
+        notes.append(scan_line(drawn_state, state.selected_field_index))
+    add_footnote(figure, ". ".join(filter(None, notes)))
     return figure
+
+
+def add_evaluation_caption(figure: Figure, caption: str) -> None:
+    """Say at the top of a figure that it is of the evaluation plane (``evaluation_plane_text``), so
+    that no one takes it for the image plane; nothing with ""."""
+    if not caption:
+        return
+    figure.text(
+        0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
+    )
+    figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
+
+
+def add_footnote(figure: Figure, note: str) -> None:
+    """Write a note in small letters at the foot of a figure; nothing with ""."""
+    if not note:
+        return
+    figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
+    figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
 
 
 def _draw_ray_diagram(state: OpticalState, section: str) -> Figure:
@@ -989,6 +1030,10 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotCh
         if kind == "psf":
             return wavefront_figures.draw_psf(compute_psf(state))
         return wavefront_figures.draw_wavefront_vs_field(compute_wavefront_vs_field(state))
+    if kind == "scan_map":
+        from raycrafter.report import scan_map_report  # here: it imports this module
+
+        return scan_map_report.draw_scan_map(compute_scan_map(state, GRID_SIZES[1]))
     if kind in ("two_photon", "two_photon_scan"):
         from raycrafter.report import two_photon_figures  # here: it imports this module
 

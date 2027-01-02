@@ -263,3 +263,21 @@ def test_light_missing_the_aperture_is_that_of_the_designs_own_beam(monkeypatch)
     whole = share_inside(18.0, 18.0, 0.0, fill)
     assert made.light_kept(0.5, 18.0) == pytest.approx(share_inside(18.0, 18.0, 1.5, fill) / whole)
     assert made.light_kept(0.5, 18.0) > even
+
+
+def test_the_page_asks_for_a_tolerance_analysis_of_the_whole_bench(scan_page):
+    assert "Tolerance analysis" in scan_page and "real scan mirrors" in scan_page
+    assert "most for off-axis parabolas" not in scan_page  # there are none
+    # The page of one design may be that very report
+    assert "Before you buy" not in page([design("one", "AC254-100-A")], SCENE)
+
+
+def test_the_whole_bench_matters_most_for_parabolas():
+    model = OpticalModel(empty=True)
+    model.add_instrument("parabolic_scan_engine", {})
+    figures = SearchFigures(builds=BUILDS)
+    designs = [
+        comparison_imaging.ImagingDesign("one", "", letter, "#123456", model.state, figures, None)
+        for letter in "AB"
+    ]
+    assert "most for off-axis parabolas" in comparison_imaging.whole_bench_line(designs, SCENE)

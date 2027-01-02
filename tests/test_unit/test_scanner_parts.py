@@ -498,18 +498,6 @@ def test_splitting_the_assembly_keeps_the_tags_and_the_names():
     assert [mirror.name for mirror in state.elements] == ["GVS002 fast", "GVS002 slow"]
 
 
-def test_fields_and_legends_name_scanners_by_element_name():
-    state = scanner_bench("GVS002")
-    labels = {scanners.scan_label(state, light) for light in state.fields}
-    assert "scan GVS002 fast -5°, GVS002 slow 5°" in labels
-    state.elements[0].label = "Resonant"
-    assert "scan Resonant -5°, GVS002 slow 5°" in {
-        scanners.scan_label(state, light) for light in state.fields
-    }
-    plain = OpticalState(source_gap_locked=False)
-    assert scanners.scan_label(plain, plain.fields[0]) == ""
-
-
 # ---------------------------------------------------------------- undo and files
 
 

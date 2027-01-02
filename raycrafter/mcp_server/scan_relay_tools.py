@@ -33,6 +33,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         objective_angle_deg: float | None = None,
         next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
         magnification: float | None = None,
@@ -63,13 +64,15 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: dict | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | None = None,
     ) -> dict:
         """Find a scan lens AND a tube lens together, of catalogue lenses (Thorlabs, Edmund
         Optics), for a laser scanning microscope: scan mirror, scan lens, tube lens, objective.
         Use this rather than two separate searches when both are to be built: only the light at
         the objective is judged, and one lens may undo the other's errors. Runs in the background,
-        20 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
+        6 to 40 minutes, up to 70 with any_coating (as_built false saves a few); returns a
         job_id at once. It does not use or change the design on the bench.
 
         Needed: the objective, by back_aperture_mm or by objective_focal_mm and objective_na; or, to
@@ -77,7 +80,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         next_mirror (a part number of list_scanners, or "plain") with back_aperture_mm the beam's
         width on it (free_space_mm is then 18, the room for that mirror, to ask for too). Check
         with the user: scanner (a part number of list_scanners, for its largest scan angle; null:
-        give field_deg, half the optical scan angle peak to peak); beam_diameter_mm at the scan
+        give field_deg, half the optical scan angle peak to peak, and, if known, mirror_width_mm, the
+        width of its mirror as the beam sees it at 45 degrees); beam_diameter_mm at the scan
         mirror (4); magnification, the beam at the back aperture over that at the mirror (by
         default the beam fills the aperture): it fixes the ratio of the two focal lengths;
         wavelengths_nm (920, 980, 1040), one at a time, each in its own focus; the result says
@@ -103,6 +107,11 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
         "source_along_mm" for the scanner (1 and 1). "scanner_moves": how the user can move the
         scanner once built, which decides the ranking; ask them: "none", "xy" (default) or "xyz".
 
+        flat_field: false (default), for scanning in thick tissue: each scan angle is judged in its
+        own focus, and field curvature and tilt are not blur. Ask the user; true if the sample is
+        thin or flat. Each design's bow_at_sample_um says how curved its focal plane is: say so
+        where it is over 10, even if they do not mind. largest_bow_um sets a limit.
+
         Then scan_relay_search_status(job_id) now and then, and scan_relay_search_result(job_id)
         once it is done. finish_scan_relay_search(job_id) ends it early with the best so far;
         cancel_scan_relay_search(job_id) stops it with no result. Each design is saved as a
@@ -115,6 +124,7 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             objective_angle_deg=objective_angle_deg,
             next_mirror=next_mirror,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,
@@ -145,6 +155,8 @@ def scan_relay_job_tools(jobs: ScanRelayJobs) -> list[Callable]:
             as_built=as_built,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         return jobs.status(jobs.start(request, save_folder))
 

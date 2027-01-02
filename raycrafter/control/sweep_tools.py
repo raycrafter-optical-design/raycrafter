@@ -99,6 +99,7 @@ class SweepTools:
             "clear_radius_mm": _rounded([radius])[0],
             **_rectangle(result.rectangle_half_sides_mm),
             "field_index": result.field_index,
+            "scan_line": result.scan_line,
             "fields": [
                 {"field_index": index, **beam(footprint)}
                 for index, footprint in enumerate(result.field_footprints)
@@ -272,11 +273,12 @@ class SweepTools:
         an even rate with the beam as it is set. outside_clear_aperture says how much of the
         light passes a lens outside the clear aperture its vendor states: counted as transmitted,
         but a mount may block it (only lenses where it is 1 % or more). Glass and surface losses are not included
-        (get_transmission).
+        (get_transmission). With scanners scan_line says which line of the scan it follows.
         """
         result = self.model.compute_vignetting(max_angle_deg, points)
         return {
             "field_index": result.field_index,
+            "scan_line": result.scan_line,
             "angle_deg": _rounded(result.angles_deg, 4),
             "transmitted_percent": _rounded(100.0 * result.transmitted, 2),
             "relative_illumination_percent": _rounded(100.0 * result.relative_illumination, 2),
@@ -315,11 +317,16 @@ class SweepTools:
         light, named by airy_radius_name). vignetted_angles_deg
         are those where some of the light is cut off, which can make a spot smaller. Focus
         first (autofocus) to compare designs. Light that leaves parallel has no spot: note says so
-        (get_wavefront_vs_field judges it).
+        (get_wavefront_vs_field judges it). at_own_focus is not empty where each angle is judged at
+        its own best focus (set_ignore_field_curvature), and says how far those spread; large_bow
+        says so where a scan's spread is over 10 um at the sample, however it is judged. With
+        scanners scan_line says which line of the scan
+        it follows.
         """
         result = self.model.compute_rms_vs_field(max_angle_deg, points)
         return {
             "field_index": result.field_index,
+            "scan_line": result.scan_line,
             "image_z_mm": round(float(self.model.state.image_z), 4),
             "airy_radius_name": airy_name(result.airy_note),
             "angle_deg": _rounded(result.angles_deg, 4),
@@ -337,6 +344,10 @@ class SweepTools:
                     result.airy_radius,
                 )
             ],
+            "at_own_focus": (
+                "" if result.sheet is None or result.sheet.is_counted else result.sheet.text
+            ),
+            "large_bow": result.sheet.text if result.sheet and result.sheet.is_large else "",
             "note": result.unavailable_reason
             or unaimable_sweep_text(result.unaimable_angles_deg)
             or "null means no light got through.",

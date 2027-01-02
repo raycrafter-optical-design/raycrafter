@@ -1,5 +1,7 @@
 """The evaluation plane in the report and its figures (#245)."""
 
+import re
+
 from raycrafter.core.model import OpticalModel
 from raycrafter.report import build_report_html, figures
 from tests.act508 import act508_model
@@ -101,3 +103,11 @@ def test_the_chips_keep_their_places():
         planes = 3 if separate else 2  # Fields, Image plane (and Evaluation plane)
         assert labels[planes].startswith("RMS radius")
         assert labels[labels.index("f-number") + 1].startswith("Airy radius")
+
+
+def test_the_field_curvature_of_both_planes_says_where_its_zero_is():
+    model = separated_model(250.0)
+    model.state.selected_field.angle_deg = 3.0
+    report = build_report_html(model)
+    planes = re.findall(r"Zeroed on the axial focus, which is [^<]*the (\w+ plane)", report)
+    assert planes == ["image plane", "evaluation plane"]

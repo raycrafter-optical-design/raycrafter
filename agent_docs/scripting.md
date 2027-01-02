@@ -23,7 +23,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tool_names`: the tool names by how they run (`READ_ONLY_TOOL_NAMES`, `EDITING_TOOL_NAMES`,
   `TOOL_NAMES`, `BACKGROUND_TOOL_NAMES`, `OWN_WORKER_TOOL_NAMES`, `LINK_ONLY_TOOL_NAMES`).
 - `ct.field_tools`: `DesignTools` mixin: `set_field`, `set_finite_object`, `add_field`,
-  `remove_fields`, `set_field_wavelengths`, `select_field`, `set_colour_rule`,
+  `remove_fields`, `set_field_wavelengths`, `select_field`, `set_colour_rule`, `set_ignore_field_curvature` (#646),
   `set_rays_per_field`; `field_properties` and `FIELD_PROPERTY_NAMES` (`get_design`'s fields).
 - `ct.file_tools`: `DesignTools` mixin: `new_design`, `save_project`, `load_project`, `load_zmx`,
   `reimport_original_zmx`, `save_zmx`, `save_step`.
@@ -45,7 +45,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `insert_from_file(file_path, front_z_mm)` (#479, `ct.user_part_tools`): a ZMX or Optiland file's lenses
   into the design (`c.zmx_insert`, files.md). Bench side: `raycrafter.assembly_methods`, returns
   (elements, notes).
-- `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label)`, `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
+- `ct.objective_tools` (#355): `DesignTools` mixin: `add_objective(focal_length_mm, numerical_aperture, immersion_index, working_distance_mm, pupil_diameter_mm, pupil_distance_mm, field_limit, front_z_mm, label, to_sample)` (`to_sample` null: as the window would), `set_objective` (null keeps; `remove_field_limit`, `reset_pupil`). `get_design` elements have `objective` (datasheet values) and `provenance`. Bench side: `raycrafter.objective_methods` (`ElementInfo.is_objective`, `.objective`, `.provenance`).
 - `ct.singlet_tools` (#368): `DesignTools` mixin: `make_singlet_part` (designs a glass singlet,
   `c.singlet_design`, saves it as a user part; `wavelength_nm` defaults to the selected field's;
   the reply has `name`, `file`, `design`). Bench side: `raycrafter.assembly_methods`
@@ -283,11 +283,11 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
   `tissue_phantom` and `emitter` (`is_default`). Bench side: `raycrafter.phantom_methods` (`tissue_phantom`, `emitter`,
   setters; `scattered_collection`, `scattered_rays_at` (also an element's name), `export_scattered_rays` run locally on
   `_state()`; the setter's warnings are `UserWarning`s).
-- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf` (`far_field` and `focal_length_mm` for light that leaves parallel, #596), `get_two_photon_spot` (#595), `get_wavefront_vs_field`, `get_seidel` (#323:
+- `ct.wavefront_tools`: `DesignTools` mixin: `get_psf` (`far_field` and `focal_length_mm` for light that leaves parallel, #596), `get_two_photon_spot` (#595), `get_scan_map` (#645), `get_wavefront_vs_field`, `get_seidel` (#323:
   `compute_seidel(...).to_dict()`: per surface and sums, S1-S5 CL CT mm + W040..W311 waves, `lens_notes`, `field_notes`, `note`
   = why none; read-only, in `READ_ONLY_TOOL_NAMES`, which the MCP server publishes), `get_zernike`
   (#504: `ZernikeResult.to_dict()`, `note` = why none). Bench side:
-  `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `seidel` -> `SeidelResult`, `zernike` ->
+  `raycrafter.wavefront_methods` (`psf`, `wavefront_vs_field`, `scan_map`, `seidel` -> `SeidelResult`, `zernike` ->
   `ZernikeResult`).
 - `ct.sweep_tools`: `DesignTools` mixin: `get_footprint` (the field of view), `get_rms_vs_field`,
   `get_back_aperture`, `set_back_aperture`, `get_footprint_diagram` (any surface, #238). Bench:

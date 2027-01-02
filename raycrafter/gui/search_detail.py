@@ -52,6 +52,7 @@ FACTS_BESIDE = 6
 FACT_COLUMNS = 3
 NOTHING_TO_ADJUST = "No compensator is needed: fixed mounts will do."
 FIXED_MOUNTS = "Fixed mounts will do for the rest."
+WHOLE_BENCH = "Before you buy, run a tolerance analysis of the whole bench."
 
 
 def adjustment_words(adjustment: Adjustment) -> str:
@@ -173,6 +174,13 @@ class DesignPane(QFrame):
         scroller.setWidget(inside)
         self.curve.installEventFilter(self)
 
+        # Of a search that simulates builds: it does so without the rest of the bench
+        self.whole_bench = words_label("hintLabel")
+        self.whole_bench.setText(WHOLE_BENCH)
+        policy = self.whole_bench.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.whole_bench.setSizePolicy(policy)
+
         buttons = QHBoxLayout()
         buttons.addWidget(self.closer_button)
         buttons.addStretch(1)
@@ -181,6 +189,7 @@ class DesignPane(QFrame):
         layout.setContentsMargins(16, 12, 12, 12)
         layout.setSpacing(10)
         layout.addWidget(scroller, 1)
+        layout.addWidget(self.whole_bench)
         layout.addLayout(buttons)
         self.closer_button.clicked.connect(self.look_closer)
         self.open_button.clicked.connect(self.open_wanted)
@@ -200,6 +209,7 @@ class DesignPane(QFrame):
         self.verdict.setText(verdict_words(report, design))
         self.facts.show_facts(design.facts[:FACTS_BESIDE])
         self.build.setText(build_words(design, brief=True))
+        self.whole_bench.setVisible(report.measure.in_practice)
         for widget in (self.build_rule, self.build):
             widget.setVisible(bool(self.build.text()))
 

@@ -220,7 +220,7 @@ def test_the_fast_numbers_are_raycrafters(task_and_lenses):
         state = scan_lens_search.build_design(
             small_scan_catalog(), parts, gaps_mm[row], mirror_mm[row], light, traced.focus_mm[row]
         )
-        measures = scan_lens_search.measure_scan(state, light, small_scan_catalog())
+        measures = scan_lens_search.measure_as_asked(state, light, small_scan_catalog())
         fast = traced.rms_waves[row][fields].max(axis=1)
         assert measures.rms_wavefront_waves == pytest.approx(fast, rel=0.03, abs=0.002)
         # The chief ray's, both of them: the middle of the beam is up to 0.5 % elsewhere (coma)

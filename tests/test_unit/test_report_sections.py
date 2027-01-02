@@ -45,11 +45,59 @@ def test_a_card_not_listed_goes_to_more_rather_than_being_dropped():
     assert names == [("other", "More")] and "brand_new" in parts
 
 
+def _widths(*widths: int) -> list[int]:
+    cards = [f'<section class="card span-{width}" data-card="x">' for width in widths]
+    filled = report_sections.fill_rows(cards)
+    return [int(re.search(r"span-(\d)", card).group(1)) for card in filled]
+
+
+def test_the_cards_of_a_section_fill_its_rows():
+    assert _widths(3, 3, 3, 3) == [3, 3, 3, 3]
+    assert _widths(2, 3, 2, 3) == [2, 4, 2, 4]  # a narrow plot stays narrow beside a wide one
+    assert _widths(3, 3, 2, 2, 2) == [3, 3, 2, 2, 2]
+    assert _widths(3, 3, 3) == [2, 2, 2]  # none alone in a row
+    assert _widths(6, 3, 6, 3) == [6, 3, 6, 3]
+    assert _widths(6, 3) == [6, 3]
+
+
+def test_wide_low_plots_never_stand_three_to_a_row():
+    cards = [
+        f'<section class="card span-3" data-card="{key}" id="card-{key}">'
+        for key in ("phantom-angle", "phantom-focus", "phantom-radius")
+    ]
+    assert report_sections.fill_rows(cards) == cards
+
+
+def test_the_plots_across_the_field_stand_in_pairs(page):
+    """Rob 261231: field of view | grid distortion, field curvature | RMS radius, and so on."""
+    keys = re.findall(r'data-card="([^"]+)"', page[page.index('id="sec-field"') :])[:6]
+    assert keys == [
+        "footprint",
+        "grid_distortion",
+        "field",
+        "rms_vs_field",
+        "vignetting",
+        "distortion",
+    ]
+    assert "Zeroed on the axial focus" in page
+
+
 def test_the_title_is_the_designs_name(focused_model, tmp_path):
     assert "<title>Lens system report</title>" in build_report_html(focused_model)
     assert "<h1>Doublet &lt;pair&gt;</h1>" in build_report_html(focused_model, "Doublet <pair>")
     focused_model.project_path = tmp_path / "scan lens.raycrafter"
     assert "<h1>scan lens</h1>" in build_report_html(focused_model)
+
+
+def test_the_title_says_which_of_several_designs_it_is(focused_model, tmp_path):
+    focused_model.project_path = tmp_path / "scan lens.raycrafter"
+    focused_model.add_named_design("First")
+    assert "<h1>scan lens</h1>" in build_report_html(focused_model)  # the only one
+    focused_model.state.image_z += 1.0
+    focused_model.add_named_design("Wide <field>")
+    assert "<h1>scan lens: Wide &lt;field&gt;</h1>" in build_report_html(focused_model)
+    focused_model.choose_named_design("First")
+    assert "<h1>scan lens: First</h1>" in build_report_html(focused_model)
 
 
 def test_a_report_built_from_data_takes_its_title_from_the_request(focused_model):
@@ -66,7 +114,7 @@ def test_the_page_has_one_look_and_defines_every_variable_the_style_uses(page):
     assert css.startswith(":root")
     style = resources.files("raycrafter.report").joinpath("assets", "report.css").read_text("utf-8")
     used = set(re.findall(r"var\(--([a-z0-9-]+)", style))
-    assert used - {"swatch"} <= defined, used - defined  # --swatch is set by charts.js
+    assert used - {"swatch", "bar-height"} <= defined, used - defined  # set by charts.js, keys.js
 
 
 def test_the_live_report_carries_the_designs_name_to_the_builder(focused_model):

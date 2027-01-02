@@ -19,9 +19,10 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 import html
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 
 import numpy as np
@@ -39,6 +40,7 @@ from raycrafter.core.collection_scene import (
     scene_to_plain,
 )
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.field_names import scan_position_text
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.focus_curves import compute_field_curvature
@@ -49,6 +51,7 @@ from raycrafter.core.light_on_target import (
     says_something,
     title_text,
 )
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.plot_geometry import (
     chief_ray_angle_deg,
     collimation_text,
@@ -56,6 +59,7 @@ from raycrafter.core.plot_geometry import (
     largest_magnitude,
     magnification_text,
 )
+from raycrafter.core.scan_map import RMS_WAVEFRONT, compute_scan_map, top_of_scale
 from raycrafter.core.scan_view import swept_sections
 from raycrafter.core.section_view import X_SECTION, Y_SECTION
 from raycrafter.core.spots import SpotResult, airy_ring
@@ -77,6 +81,7 @@ from raycrafter.report.charts import chart_html
 from raycrafter.report.collection_report import headline_text
 from raycrafter.report.comparison_metrics import SearchFigures, figures_from_plain
 from raycrafter.report.phantom_report import phantom_result, phantom_tile, usable
+from raycrafter.report.scan_map_report import draw_scan_map
 
 # The plots compared, in order, with their row titles. Through-focus and RMS against field angle
 # are in the overlay (``comparison_charts``) instead.
@@ -89,6 +94,7 @@ COMPARED_PLOTS = (
     ("field_curvature", "Field curvature"),
     ("grid_distortion", "Grid distortion"),
     ("distortion", "Distortion"),
+    ("scan_map", "Quality over the scan"),
 )
 
 # Of these, those that the page of a search has as one chart for all designs
@@ -157,24 +163,7 @@ table.summary .best-mark { display: block; width: fit-content; margin: 2px 0 1px
 table.summary .delta { display: block; font-size: 12px; color: var(--muted); }
 table.summary small { color: var(--muted); font-weight: 400; }
 .summary-note { font-size: 12.5px; color: var(--page-muted); margin: 6px 2px 0; }
-#enlarged { position: fixed; inset: 0; background: rgba(33, 37, 41, 0.55); display: flex;
-  align-items: center; justify-content: center; z-index: 40; }
-#enlarged[hidden] { display: none; }
-#enlarged .enlarged-box { position: relative; background: var(--card); border-radius: 14px; color: var(--text);
-  padding: 16px 20px 30px; width: 75vw; max-width: 75vw; max-height: 90vh;
-  box-shadow: 0 8px 40px rgba(0, 0, 0, 0.25); }
-#enlarged .enlarged-title { margin: 0 0 8px; font-size: 18px; font-weight: 620; }
-#enlarged .enlarged-plot svg { display: block; width: 100%; height: auto; max-height: 75vh; }
-#enlarged .enlarged-hint { position: absolute; right: 18px; bottom: 8px; font-size: 13px;
-  color: var(--muted); }
 """
-
-
-# Where a plot is shown large (``assets/compare.js``)
-ENLARGED = """<div id="enlarged" hidden><div class="enlarged-box">
-  <p class="enlarged-title"></p><div class="enlarged-plot"></div>
-  <span class="enlarged-hint">← → other designs · Esc closes</span>
-</div></div>"""
 
 
 @dataclass
@@ -350,7 +339,7 @@ def _plot_cell(figure: Figure, title: str, design_name: str) -> str:
     """A cell with a plot, which a click enlarges (``assets/compare.js``)."""
     return (
         f'<td class="plot" data-plot="{html.escape(title)}" '
-        f'data-design="{html.escape(design_name)}">{figures.figure_to_inline_svg(figure)}</td>'
+        f'data-design="{html.escape(design_name)}">{figures.figure_to_inline_svg(figure, crop=False)}</td>'
     )
 
 
@@ -358,7 +347,7 @@ def _stacked_cells(row: list[Figure], title: str, names: list[str], drawn: list[
     """A row's plots one under the other, each across the page and headed by its design."""
     cells = []
     for figure, has_plot, name in zip(row, drawn, names):
-        inside = figures.figure_to_inline_svg(figure) if has_plot else "Nothing to show"
+        inside = figures.figure_to_inline_svg(figure, crop=False) if has_plot else "Nothing to show"
         cells.append(
             f'<td class="plot" colspan="{len(row)}" data-plot="{html.escape(title)}" '
             f'data-design="{html.escape(name)}"><p class="stacked-name">{html.escape(name)}</p>'
@@ -412,7 +401,7 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
     z range of them all, so that none leaves part of the shared axis empty. The field curvature
     of every design is drawn from its own focus on the axis, so that the curves' shapes can be
     compared though the designs are focused differently, and in the unit of the largest shift
-    among them, as the row's plots share their numbers.
+    among them, as the row's plots share their numbers. The maps over a scan share their colours.
     """
     if kind == "focal_rays":
         results = [compute_focal_rays(state, largest_angle_field_index(state)) for state in states]
@@ -438,7 +427,7 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             if not each.unavailable_reason
         ]
         largest_shift = max(shifts) if shifts else None
-        return [
+        drawn = [
             figures.draw_field_curvature(
                 curvature,
                 chief_ray_angle_deg(state, state.selected_field),
@@ -447,6 +436,19 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             )
             for state, curvature in zip(states, curvatures)
         ]
+        for figure, curvature in zip(drawn, curvatures):
+            if not curvature.unavailable_reason:
+                figures.add_footnote(figure, curvature.scan_line)
+        return drawn
+    if kind == "scan_map":  # one scale of colours for the row, the largest wavefront error's
+        maps = [compute_scan_map(state) for state in states]
+        rms_top = max(top_of_scale(each, RMS_WAVEFRONT) for each in maps)
+        width_inches = figure_width_inches(len(states))
+        drawn = [draw_scan_map(each, True, width_inches, rms_top) for each in maps]
+        for figure, each in zip(drawn, maps):
+            if not each.unavailable_reason:
+                figures.add_evaluation_caption(figure, each.evaluation_plane)
+        return drawn
     choices = figures.PlotChoices(section=_compared_section(states))
     return [figures.draw_named_plot(state, kind, choices=choices) for state in states]
 
@@ -470,24 +472,30 @@ def _focus_key(states: list[OpticalState]) -> str:
     return "".join(keys)
 
 
-def _take_footnotes(row: list[Figure]) -> str:
+def _take_footnotes(row: list[Figure], names: Sequence[str], drawn: Sequence[bool]) -> str:
     """Take the footnotes off a row's figures, which have no room for them at a column's width,
-    and give them as the row's note, each once."""
-    notes: dict[str, None] = {}
-    for figure in row:
+    and give them as the row's note, each once: after the names of the designs it is about, unless
+    it is about all that have the plot (``drawn``)."""
+    notes: dict[str, list[str]] = {}
+    for figure, name, is_drawn in zip(row, names, drawn):
         for text in list(figure.texts):
             if text.get_position()[1] < 0.5:  # not a caption at the top
-                notes[text.get_text()] = None
+                if is_drawn and text.get_text():
+                    notes.setdefault(text.get_text(), []).append(name)
                 text.remove()
-    return "".join(f"<span>{html.escape(note)}</span>" for note in notes)
+    lines = [
+        note if len(about) >= sum(drawn) else f"{', '.join(about)}: {note}"
+        for note, about in notes.items()
+    ]
+    return "".join(f"<span>{html.escape(line)}</span>" for line in lines)
 
 
 def _focus_title(state: OpticalState, result: FocalRaysResult) -> str:
     """What the rays at focus are of. A beam that a scanning mirror turns is named by its scan
-    angle: its own angle, which ``focus_label`` gives, is that before the mirror."""
-    angles = state.fields[result.field_index].scan_angles_deg
-    if angles:
-        return f"scan angle {max(angles, key=abs):+.1f} deg"
+    angles: its own angle, which ``focus_label`` gives, is that before the mirror."""
+    where = scan_position_text(state, state.fields[result.field_index])
+    if where:
+        return f"scan angle {where}"
     return figures.focus_label(state, result)
 
 
@@ -527,12 +535,18 @@ def figure_width_inches(design_count: int) -> float:
     return (column_px - CELL_PADDING_PX) / TEXT_SCALE / SVG_POINTS_PER_INCH
 
 
+CAPTION_ROOM_INCHES = 0.16  # above a plot, for the line that it is of the evaluation plane
+
+
 def fit_to_column(figure: Figure, width_inches: float, aspect: float | None = None) -> None:
     """Redraw ``figure`` at ``width_inches``, keeping its shape (or with height over width
-    ``aspect``), and lay out its margins again for the new size, so that no label is cut."""
+    ``aspect``), and lay out its margins again for the new size, so that no label is cut and a
+    caption at the top (``figures.add_evaluation_caption``) has its own line."""
     width, height = figure.get_size_inches()
     figure.set_size_inches(width_inches, width_inches * (aspect or height / width))
-    figure.set_layout_engine("tight")
+    captioned = any(text.get_position()[1] > 0.5 for text in figure.texts)
+    top = 1.0 - CAPTION_ROOM_INCHES / figure.get_figheight() if captioned else 1.0
+    figure.set_layout_engine("tight", rect=(0.0, 0.0, 1.0, top))
 
 
 def _missing_cell(figure: Figure) -> str:
@@ -630,12 +644,12 @@ def _collection_page(
         title=title,
         header=header,
         notes=f"<style>{PAGE_STYLE}{comparison_parts.STYLE}</style>",
-        sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
+        sections="".join(report_sections.part_html(*part) for part in parts),
         section_names=[(key, title) for key, title, _reading, _body in parts],
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer=f"{html.escape(comparison_collection.footer(scene))} Keys: j and k between sections, / to jump.",
     )
 
@@ -664,7 +678,7 @@ def _plot_rows(
             for figure in row:
                 thin_rays(figure)
         else:
-            note = _take_footnotes(row)
+            note = _take_footnotes(row, names, drawn)
             if kind == "focal_rays":
                 note = _focus_key(states) + note
             elif kind == "field_curvature":
@@ -736,18 +750,25 @@ def _imaging_page(
         title=title,
         header=header,
         notes=f"<style>{PAGE_STYLE}{comparison_parts.STYLE}</style>",
-        sections="".join(report_sections.part_html(*part) for part in parts) + ENLARGED,
+        sections="".join(report_sections.part_html(*part) for part in parts),
         section_names=[(key, name) for key, name, _reading, _body in parts],
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer=(
             "Not in the simulated builds: poor surfaces, strain from a mount, and dirt. "
             * has_builds
         )
         + "Keys: j and k between sections, / to jump.",
     )
+
+
+def _judged_as(judged: OpticalState, state: OpticalState) -> OpticalState:
+    """``judged`` with field curvature and tilt counted or not as in ``state``."""
+    judged = copy.copy(judged)
+    judged.ignore_field_curvature = ignores_field_curvature(state)
+    return judged
 
 
 def build_comparison_html(
@@ -777,6 +798,13 @@ def build_comparison_html(
     """
     if not designs:
         raise ValueError("There are no designs to compare")
+    alike, judged_so = comparison_metrics.judged_alike([each.state for each in designs])
+    designs = [
+        replace(each, state=state)
+        if each.judged is None
+        else replace(each, state=state, judged=_judged_as(each.judged, state))
+        for each, state in zip(designs, alike)
+    ]
     if isinstance(scene, CollectionScene):
         return _collection_page(designs, searched_for, scene, own_notes)
     if scene is not None and all(
@@ -844,7 +872,6 @@ def build_comparison_html(
             f'<div class="compare"><table><thead><tr>{heads}</tr></thead>'
             f"{''.join(rows)}</table></div>",
         )
-        + ENLARGED
     )
     names_in_bar = (
         [("summary", "Summary")]
@@ -857,6 +884,7 @@ def build_comparison_html(
         not each.builds and each.practice is None and each.light_percent is None for each in shown
     )
     bare = [each.name for each in designs if each.figures and not each.figures.builds]
+    how_judged = f'<p class="when">{html.escape(judged_so)}</p>' if judged_so else ""
     if scene is None and not unbuilt:
         no_builds = ""
     elif bare and len(bare) < count:
@@ -878,7 +906,7 @@ def build_comparison_html(
     searched = f'<p class="when">Search: {html.escape(searched_for)}</p>' if searched_for else ""
     header = f"""<header>
     <h1>Design comparison</h1>
-    {searched}{no_builds}
+    {searched}{how_judged}{no_builds}
     <p class="when">Generated {generated} by RayCrafter. Rays at focus show each design's largest field
     angle; the other single-field plots show its selected field. Click a row's title to fold the row
     away, a plot to see it large.</p>
@@ -892,7 +920,7 @@ def build_comparison_html(
         legend="",
         explanation_json="{}",
         scene_scripts="",
-        scripts=("charts.js", "compare.js"),
+        scripts=("charts.js", "enlarged.js", "compare.js"),
         footer="Plots in a row share their scales, so a sharper spot looks smaller. "
         "Keys: j and k between sections, / to jump.",
     )

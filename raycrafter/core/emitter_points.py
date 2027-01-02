@@ -38,7 +38,7 @@ from raycrafter.core.ray_launch import trace_reference_rays
 from raycrafter.core.scattered_collection import tissue_top_z
 from raycrafter.core.state import ObjectPoint, OpticalState, PlacedLens, PointInTissue
 from raycrafter.core.stated_aperture import stated_lens_aperture
-from raycrafter.core.stop import stop_index, stop_radius_mm
+from raycrafter.core.stop import stop_index
 from raycrafter.core.tissue_scattering import UM_PER_MM, Emitter, TissuePhantom
 from raycrafter.core.windows import is_window
 
@@ -125,11 +125,9 @@ def objective_cone(
 
 def _stated_na(element: object) -> float | None:
     """The NA an objective is stated to have, if it is one with its sample side to the light:
-    for a datasheet objective what its back aperture lets through of it. None if not stated."""
+    for a datasheet objective what its back aperture lets through. None if not stated."""
     if not isinstance(element, PlacedLens):
         return None
-    if element.objective is not None:
-        return stop_radius_mm(element) / element.objective.focal_length_mm
     stated, sample_in_front = stated_lens_aperture(element)
     return stated if sample_in_front else None
 

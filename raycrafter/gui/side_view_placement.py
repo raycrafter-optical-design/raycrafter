@@ -15,9 +15,11 @@ from raycrafter.core.gaps import (
     MIN_IMAGE_GAP_MM,
 )
 from raycrafter.core.instruments import own_parts_reason
+from raycrafter.core.placement import light_goes_to_sample_at
 from raycrafter.core.state import (
     AnyElement,
     Instrument,
+    PlacedLens,
 )
 from raycrafter.gui.ghost_shadow import GhostShadow
 from raycrafter.gui.lens_shapes import (
@@ -121,11 +123,14 @@ class SideViewPlacement(_SideViewPart):
             placement.elements,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
-            as_instrument=placement.instrument is not None,
+            instrument=placement.instrument,
         )
         placement.fits = preview.front_z is not None
         placement.note = preview.problem or ("met twice" if preview.met_again else "")
-        placement.move_to(requested_front_z if preview.front_z is None else preview.front_z)
+        front_z = requested_front_z if preview.front_z is None else preview.front_z
+        if self._face_objective(placement, front_z):
+            self.guide.start_placement(placement.elements)  # its focal points have moved
+        placement.move_to(front_z)
         self.guide.arrived(requested_front_z, preview.front_z)
 
         placement.section = self.section  # it may be switched while placing
@@ -228,9 +233,16 @@ class SideViewPlacement(_SideViewPart):
 
     def update_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
         """Swap the lenses being placed for ones of the same kind (e.g. a new focal length)."""
+        self._swap_ghost_elements(self._as_ghosts_are_turned(new_lenses))
+
+    def replace_ghost_as_it_faces(self, new_lens: AnyElement) -> None:
+        """Swap the lens being placed for one that faces the way it is to (an objective's new values)."""
+        self._swap_ghost_elements([new_lens])
+
+    def _swap_ghost_elements(self, new_lenses: list[AnyElement]) -> None:
         if self.placement is None:
             return
-        self.placement.elements = self._as_ghosts_are_turned(new_lenses)
+        self.placement.elements = new_lenses
         self.placement.draw()
         self.placement.draw_met_again([])  # until the pointer moves
         self.place_name_tag()
@@ -244,6 +256,20 @@ class SideViewPlacement(_SideViewPart):
             return turned_round(new_elements)
         except ValueError:
             return new_elements
+
+    def _face_objective(self, placement: Placement, front_z: float) -> bool:
+        """Turn the ghost of a datasheet objective the way the light goes at ``front_z``: to the sample
+        where a beam has met a lens or a mirror before it (#648), or the other way if the user has turned it
+        ("F"). Returns True if it turned."""
+        lens = placement.elements[0]
+        if len(placement.elements) > 1 or not isinstance(lens, PlacedLens) or not lens.is_objective:
+            return False
+        to_sample = light_goes_to_sample_at(self.model.state, front_z) != self.ghosts_turned
+        if lens.flipped == to_sample:
+            return False
+        lens.flipped = to_sample
+        self.ghost_turned.emit()
+        return True
 
     def ghost_can_turn(self) -> bool:
         """True if turning what is being placed changes anything ("F")."""
@@ -282,6 +308,7 @@ class SideViewPlacement(_SideViewPart):
         self.guide.start_placement(turned)  # its focal points have moved
         if placement.is_visible() and placement.pointer is not None:
             self.move_ghost(placement, placement.pointer)
+        self.ghost_turned.emit()
 
     def cancel_placement(self) -> None:
         """Stop placing a lens without adding it (Escape or right click)."""

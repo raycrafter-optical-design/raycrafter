@@ -89,13 +89,13 @@ def test_a_window_too_thick_for_its_gap_makes_room_and_keeps_the_locked_gap(appl
 # ----------------------------------------------------------------------- immersion media
 
 
-def test_the_immersion_tool_fills_each_gap_clicked_and_stays_active(application):
+def test_the_immersion_tool_fills_the_gap_clicked_and_goes_back_to_move(application):
     window = new_window(application)
     window.tool_palette.tool_actions[Tool.ADD_MEDIUM].trigger()
     assert current_page(window) is window.context_bar.medium_page.parentWidget()
     click_at(window, 250.0)  # behind the lens: the gap to the image plane
     assert window.model.state.elements[0].medium_after == WATER
-    assert window.tools.tool == Tool.ADD_MEDIUM
+    assert window.tools.tool == Tool.MOVE
     assert len([wash for wash in window.side_view.media.washes if wash.isVisible()]) == 1
 
     window.undo()

@@ -32,6 +32,7 @@ class ScanLensMethods:
         self,
         focal_length_mm: float,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float = 4.0,
         wavelengths_nm: Sequence[float] = (920.0, 980.0, 1040.0),
@@ -65,6 +66,8 @@ class ScanLensMethods:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -84,6 +87,9 @@ class ScanLensMethods:
         scanner : str, optional
             A scanner's part number (``list_scanners``), for its largest scan angle. None: give
             ``field_deg``.
+        mirror_width_mm : float, optional
+            With ``scanner=None``: the width of its mirror as the beam sees it, at 45 degrees. It cuts
+            the edge of a Gaussian beam. Left out, nothing is cut.
         field_deg : float, optional
             The largest angle of the beam to the axis: half the optical scan angle peak to peak.
             By default the scanner's largest (13 for the CRS 8 kHz).
@@ -92,7 +98,7 @@ class ScanLensMethods:
         wavelengths_nm : sequence of float
             One or more.
         colours_together : bool
-            True if the wavelengths form one image at once, on one flat image plane, so that
+            True if the wavelengths form one image at once, in one focus, so that
             lateral colour counts. False if they are used one at a time, the focus set for each:
             what two or all of them do on one plane is then given beside
             (``measures.as_built.in_one_focus``).
@@ -155,6 +161,13 @@ class ScanLensMethods:
             ``as_built``.
         beam_profile : str
             "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
+        flat_field : bool
+            False (a scanned image of thick tissue): each scan angle is judged in its own
+            focus, so that field curvature and tilt do not count as blur, and the bow is said
+            beside. True: all on one flat plane, for thin or flat samples.
+        largest_bow_um : float, optional
+            The most that the focal plane may be curved, in the sample (with an objective of 15 mm
+            where yours is not given). Each design's is in ``bow_um``, limit or not.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -204,6 +217,7 @@ class ScanLensMethods:
         request = ScanLensRequest(
             focal_length_mm=focal_length_mm,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,
@@ -237,6 +251,8 @@ class ScanLensMethods:
             as_built_builds=as_built_builds,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

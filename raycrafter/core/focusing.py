@@ -53,6 +53,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -68,12 +69,14 @@ from raycrafter.core.cut_pupil_quadrature import with_cut_quadrature
 from raycrafter.core.cylinders import has_cylinders
 from raycrafter.core.fields import has_one_beam_angle
 from raycrafter.core.image_surface import on_shifted_image
+from raycrafter.core.materials import AIR
 from raycrafter.core.media import medium_index
 from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.plate_tilt import as_centred
 from raycrafter.core.spots import SpotResult, rms_through_focus
 from raycrafter.core.state import BeamField, ObjectPoint, OpticalState
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+from raycrafter.core.windows import is_window
 
 FOCUS_ON_SPOT = "spot"  # the smallest RMS spot
 FOCUS_ON_WAVEFRONT = "wavefront"  # the smallest RMS wavefront error
@@ -91,6 +94,15 @@ WAVEFRONT_FOCUS_TOLERANCE_MM = 1e-5  # it stops when a step is shorter than this
 # An image of the source plane, or a crossing of beams, further than this (mm) behind the last
 # lens is none. (A focus of the light itself follows ``focus_is_near_enough`` instead.)
 FURTHEST_IMAGE_MM = 10000.0
+SAMPLE_FOCUS_STEPS = 12  # most steps of ``focus_by_moving_sample``
+SAMPLE_FOCUS_TOLERANCE_MM = 1e-5
+PLATE_SHIFT = 0.3  # 0.25 for water, 0.34 for glass
+# Where to look for it first: so much nearer the lens than expected
+SAMPLE_STARTS_MM = (0.0, 0.1, 0.3, 1.0, 3.0, 10.0)
+NO_SAMPLE_FOCUS = "No position of the cover glass brings the image plane into focus"
+SAMPLE_TOO_THICK = (
+    "The focus is too near the lens for this glass and the gap behind it, so nothing was moved"
+)
 TOO_LITTLE_LIGHT = "Too little light gets through to find a focus"
 
 
@@ -325,6 +337,110 @@ def autofocus(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
     else:
         state.image_z = image_z
     return image_z
+
+
+def sample_gap_index(state: OpticalState) -> int | None:
+    """The element in front of the sample's gap: the last one, where only windows (a cover glass)
+    stand behind it. None if there is no window there, the gap in front of it is locked, or a mirror
+    sends the light back (the windows may then be those of the first pass, met again)."""
+    if state.return_passes:
+        return None
+    behind = len(state.elements)
+    while behind > 0 and is_window(state.elements[behind - 1]):
+        behind -= 1
+    if behind in (0, len(state.elements)):
+        return None
+    gap = gaps.air_gaps(state)[behind - 1]
+    return None if gap.locked or gap.in_assembly else behind - 1
+
+
+def focus_by_moving_sample(state: OpticalState, criterion: str = FOCUS_ON_SPOT) -> float:
+    """Focus as at a microscope: move the cover glass and the image plane behind it together, the
+    distance between them kept, until the image plane is in focus. Returns its z (mm).
+
+    For a design whose gap to the image plane is locked and that has a cover glass
+    (``sample_gap_index``). Nothing moves if no light gets through the lenses.
+
+    Raises
+    ------
+    ValueError
+        As ``focus_z``, or if the glass would meet the lens. Nothing is moved then.
+    """
+    index = sample_gap_index(state)
+    if index is None:
+        raise ValueError("There is no cover glass to move behind the last lens")
+    trial = copy.deepcopy(replace(state, imported_from=None))  # the record is large
+    near_mm = _gap_near_focus_mm(trial, index, criterion)
+    if near_mm is None:
+        return state.image_z
+
+    def width_mm() -> float:
+        return gaps.air_gaps(trial)[index].width_mm
+
+    def move_to(gap_mm: float) -> None:
+        if gap_mm < gaps.minimum_gap_mm(trial, index):
+            raise ValueError(SAMPLE_TOO_THICK)
+        gaps.set_gap(trial, index, gap_mm)
+
+    def error_mm() -> float:
+        return focus_z(trial, criterion) - trial.image_z
+
+    shortest_mm = gaps.minimum_gap_mm(trial, index)
+    for closer_mm in SAMPLE_STARTS_MM:  # the focus may be in the glass, where none is found
+        gaps.set_gap(trial, index, max(near_mm - closer_mm, shortest_mm))
+        try:
+            error = error_mm()
+            break
+        except ValueError as problem:
+            refusal = problem
+    else:
+        raise refusal
+    # Moving the glass moves the focus too where there is water behind it, by up to half as much at
+    # a high NA: so by secants, which allow for that from the second step on.
+    step_mm = error
+    for _step in range(SAMPLE_FOCUS_STEPS):
+        if abs(error) < SAMPLE_FOCUS_TOLERANCE_MM:
+            break
+        before_mm, before = width_mm(), error
+        move_to(before_mm + step_mm)
+        error = error_mm()
+        if error == before:
+            raise ValueError(NO_SAMPLE_FOCUS)
+        step_mm = -error * (width_mm() - before_mm) / (error - before)
+    else:
+        raise ValueError(NO_SAMPLE_FOCUS)
+    gaps.set_gap(state, index, width_mm())
+    return state.image_z
+
+
+def _gap_near_focus_mm(state: OpticalState, lens_index: int, criterion: str) -> float | None:
+    """About the gap in front of the cover glass that focuses on the image plane, wherever the glass
+    is now: from far off the light is so spread out, or so far past its focus, that none is found
+    through the glass. None if no light gets through the lenses.
+
+    The focus is found with the glass and water taken away. They put it further off by their
+    thickness times ``1 - 1 / n``, near enough ``PLATE_SHIFT`` of it.
+
+    Raises
+    ------
+    ValueError
+        As ``focus_z``, or if the light leaves the lenses parallel, at one angle.
+    """
+    bare = copy.deepcopy(replace(state, imported_from=None))
+    bare.elements = bare.elements[: lens_index + 1]
+    bare.elements[-1].medium_after = AIR
+    bare.image_gap_locked = False
+    bare.image_z = max(bare.image_z, behind_last_element_z(bare))
+    spot = analysis.trace_spot(bare)
+    if not spot.has_light:
+        return None
+    if is_collimated(spot) and has_one_beam_angle(bare) and not _scans(bare):
+        raise ValueError(
+            "The light leaves the lenses parallel: there is no focus to move the glass to"
+        )
+    sample_mm = state.image_z - state.elements[lens_index + 1].z
+    focus_mm = focus_z(bare, criterion) - state.elements[lens_index].back_z
+    return focus_mm + (PLATE_SHIFT - 1.0) * sample_mm
 
 
 def _scans(state: OpticalState) -> bool:

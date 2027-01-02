@@ -134,6 +134,12 @@ def _up_to_the_objective(state: OpticalState) -> OpticalState:
     last = _objective_index(state)
     if last is None:
         raise ValueError(NO_OBJECTIVE)
+    objective = state.elements[last]
+    if isinstance(objective, PlacedLens) and objective.is_objective_to_sample:
+        raise ValueError(
+            f"{objective.name} sends light to a sample behind it, and this search needs one that "
+            "collects light from the phantom: turn it round (F)"
+        )
     copied = state_from_dict(state_to_dict(state))
     while len(copied.elements) > last + 1:
         delete_element(copied, len(copied.elements) - 1)

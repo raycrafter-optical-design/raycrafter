@@ -12,15 +12,16 @@ import numpy as np
 import pytest
 
 from raycrafter.core.assemblies import make_assembly
+from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.state import state_to_dict
-from raycrafter.core.tolerance_advice import MUST, advise, result_and_advice
+from raycrafter.core.tolerance_advice import CARE, MUST, HolderAdvice, advise, result_and_advice
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_element_tolerances, set_tolerances
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
 from raycrafter.report.tolerance_figures import draw_shim
 from raycrafter.report.tolerance_process import ToleranceProcess
 from raycrafter.report.tolerance_report import _method_html, build_tolerance_report
-from raycrafter.report.tolerance_summary import LIVE_START, headline, stopped_page
+from raycrafter.report.tolerance_summary import LIVE_START, headline, stopped_page, top_cards
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
 
 BUILDS = 30
@@ -199,10 +200,27 @@ def test_a_gap_that_wins_nothing_need_not_be_adjustable(shimmed_run):
         page = build_tolerance_report(shown, "Pair", state)
         columns = verdict_columns(page)
         assert "Shim the gap" not in columns["must"]
-        assert "need not be adjustable: setting it wins nothing" in columns["relaxed"]
+        assert "need not be adjustable: setting it wins too little to matter" in columns["relaxed"]
         assert ("it ran to the end of the range" in columns["relaxed"]) == at_limit
         assert "The only adjustment needed after assembly" in page
-        assert "but adjusting this gains nothing." in page
+        assert "but adjusting this gains too little to matter." in page
+
+
+def test_a_gain_that_is_only_chance_is_no_reason_to_shim(shimmed_run):
+    """#641: a shim that helps some builds and harms as many can still move a percentile."""
+    _state, result = shimmed_run
+    generator = np.random.default_rng(1)
+    refocused = generator.uniform(0.1, 0.6, 80)
+
+    def helps(shimmed):
+        monte_carlo = replace(
+            result.monte_carlo, worst_strehl=shimmed, refocus_only_worst_strehl=refocused
+        )
+        return advise(replace(result, monte_carlo=monte_carlo)).shims[0].helps
+
+    chance = [helps(refocused + generator.normal(0.0, 0.03, 80)) for _run in range(20)]
+    assert sum(chance) <= 2
+    assert helps(refocused + 0.05) and not helps(refocused + 0.015)
 
 
 def test_a_gap_worth_setting_is_named_as_the_compensator(shimmed_run):
@@ -220,10 +238,53 @@ def test_a_gap_worth_setting_is_named_as_the_compensator(shimmed_run):
 def test_a_range_that_ended_at_its_limit_is_not_given_as_what_builds_need(shimmed_run):
     state, result = shimmed_run
     columns = verdict_columns(build_tolerance_report(with_shim(result, 0.1, True), "Pair", state))
-    assert "How far it must move is not known: in 100% of builds" in columns["must"]
-    assert "95 % of builds need less" not in columns["must"]
+    assert "How far is not known yet</b>: 100% of builds ran to" in columns["must"]
+    assert "for 95 % of builds" not in columns["must"]
     columns = verdict_columns(build_tolerance_report(with_shim(result, 0.1, False), "Pair", state))
-    assert "95 % of builds need less than ±" in columns["must"]
+    assert re.search(r"Allow <b>±[\d.]+ mm</b> for 95 % of builds", columns["must"])
+
+
+def test_the_gap_to_shim_comes_first_and_the_parts_to_hold_have_a_row_each(shimmed_run):
+    """Rob 261231: the shim was the last of ten paragraphs, one for each error to be held."""
+    state, result = shimmed_run
+    shown = with_shim(result, 0.2, False)
+    advice = advise(shown)
+    index, tolerance = 0, 0.15
+    advice.holders = [
+        HolderAdvice(index, "Lens <A>", error, False, tolerance, limit, -loss, MUST)
+        for error, limit, loss in (("decentre_x_mm", 0.1, 0.02), ("decentre_y_mm", 0.05, 0.3))
+    ] + [HolderAdvice(1, "Lens B", "decentre_x_mm", False, tolerance, 0.12, -0.1, MUST)]
+    advice.holders += [
+        HolderAdvice(SOURCE_INDEX, "Input beam", "decentre_x_mm", True, 0.1, 0.08, -0.05, MUST),
+        HolderAdvice(1, "Lens B", "tilt_x_deg", True, 0.1, 0.15, -0.01, CARE),
+    ]
+    advice.axis_shift_90_um, advice.refocus_range_90_um = 40.0, (-100.0, 200.0)
+    page = "".join(top_cards(shown, advice, state))
+    must = verdict_columns(page)["must"]
+    assert must.index("Shim the gap") < must.index("Hold these parts better")
+    rows = re.findall(r"<tr><td>(.*?)</tr>", must)
+    assert len(rows) == 3 and "Lens &lt;A&gt;" in rows[0] and "<td>0.300</td>" in rows[0]
+    assert rows[0].index("decentre y") < rows[0].index("decentre x")  # the costlier first
+    assert "<b>±50 µm</b> <small>(assumed ±150 µm)</small>" in rows[0]
+    assert "Input beam" in rows[2] and "place and align it" in rows[2]
+    care = verdict_columns(page)["care"]
+    assert "Lens B" in care and "<b>±9.0′</b> <small>(assumed ±6.0′)</small>" in care
+    assert "up to 40 µm sideways" in page and "-100 µm to +200 µm of focus travel from" in page
+    assert "9 builds in 10 have a Strehl ratio of at least" in page  # what "poor" or "good" rates
+    assert "The losses come mostly from" not in page  # the table says it
+
+
+def test_with_nothing_to_hold_better_the_costliest_errors_are_named(shimmed_run):
+    state, result = shimmed_run
+    advice = advise(result)
+    advice.holders = []
+    assert "The losses come mostly from" in "".join(top_cards(result, advice, state))
+
+
+def test_the_verdict_is_the_first_card(shimmed_run):
+    state, result = shimmed_run
+    page = "".join(top_cards(result, advise(result), state))
+    assert page.index('data-card="tol_verdict"') < page.index('data-card="tol_design"')
 
 
 def test_builds_that_all_end_at_one_gap_are_seen_in_the_histogram(shimmed_run):

@@ -444,10 +444,12 @@ def test_the_objective_is_drawn_as_a_labelled_body_not_as_a_thin_lens(applicatio
     assert element_stamp(lens).text == "f 9 mm  NA 0.8"
 
     shape = objective_shape(lens)
-    assert drawn_extent_z(lens) == (shape.front_z, shape.back_z)
-    assert shape.front_z < lens.z < shape.back_z
+    # A lens stands in front of it on this bench, so it was put down with its front to the right
+    assert lens.is_objective_to_sample
+    assert drawn_extent_z(lens) == (shape.back_z, shape.front_z)
+    assert shape.back_z < lens.z < shape.front_z
     # The grab region is the body, and dragging it by the front moves the principal plane.
-    assert graphics.region.getRegion() == pytest.approx((shape.front_z, shape.back_z))
+    assert graphics.region.getRegion() == pytest.approx((shape.back_z, shape.front_z))
     assert graphics.requested_front_z() == pytest.approx(lens.z)
     window.close()
 
@@ -462,7 +464,7 @@ def test_the_pointer_picks_the_objective_anywhere_over_its_body(application):
     assert side_view.element_index_at(QPointF(middle, 0.0)) == index
     assert side_view.element_index_at(QPointF(middle, 0.5 * shape.barrel_radius)) == index
     assert side_view.element_index_at(QPointF(middle, 1.5 * shape.barrel_radius)) is None
-    assert side_view.element_index_at(QPointF(shape.back_z + 5.0, 0.0)) != index
+    assert side_view.element_index_at(QPointF(shape.front_z + 5.0, 0.0)) != index
     window.close()
 
 
@@ -477,10 +479,27 @@ def test_selecting_an_objective_does_not_open_the_aberrations_and_its_menu_is_sh
     assert not any(text.startswith(("Replace", "Swap", "Make Plossl", "Save as")) for text in texts)
     assert "Aperture stop" not in texts
     assert "Name…" in texts and "Back aperture" in texts
-    assert not element_menu_action(window, index, "Flip\tF").isEnabled()
+    window.close()
 
-    window.flip_lens(index)  # the F key: said, not done
-    assert "one way round" in window.statusBar().currentMessage()
+
+def test_flipped_it_is_drawn_and_described_the_other_way_round(application):
+    window = new_window(application)
+    index = place_objective(window)
+    panel = window.tools.objectives.panel
+    there = objective_shape(window.model.state.elements[index])
+    was_to_sample = panel.sketch.to_sample
+    action = element_menu_action(window, index, "Flip\tF")
+    assert action.isEnabled()
+    action.trigger()
+    window.finish_pending_redraw()
+    lens = window.model.state.elements[index]
+    back = objective_shape(lens)
+    assert lens.flipped is not was_to_sample
+    assert back.front_z - lens.z == pytest.approx(lens.z - there.front_z)
+    assert panel.sketch.to_sample is lens.flipped
+    region = window.side_view.element_graphics[index].region.getRegion()
+    assert region == pytest.approx((back.start_z, back.end_z))
+    window.model.undo()
     window.close()
 
 
@@ -554,7 +573,7 @@ def test_nothing_in_the_drawer_moves_when_a_setting_changes(application):
         panel.form_scroll,
         panel.sketch,
     ]
-    application.processEvents()
+    QTest.qWait(600)  # the drawer slides out, and gets its width on the way
     before = [box.geometry() for box in boxes]
     for change in (
         lambda: choose(panel.medium_box, "Oil"),

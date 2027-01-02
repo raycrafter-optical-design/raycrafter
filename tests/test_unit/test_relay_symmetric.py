@@ -26,6 +26,7 @@ from tests.small_relay_table import small_relay_catalog
 
 FOCAL_MM = 80.0
 ASKED = RelayRequest(
+    flat_field=True,  # a focus for each angle: test_search_own_focus
     back_aperture_mm=4.0,
     next_mirror="plain",
     scan_focal_mm=(FOCAL_MM, FOCAL_MM),

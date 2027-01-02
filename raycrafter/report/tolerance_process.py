@@ -158,7 +158,8 @@ def _answer(request: dict, replies: TextIO) -> dict:
         except ValueError as error:
             return {"refused": str(error)}
         data = data_script(numbers, state, request["title"])
-        write_page(path, page.replace("</body>", f"{data}</body>", 1))
+        before, end_of_body, after = page.rpartition("</body>")
+        write_page(path, before + data + end_of_body + after)
         return {"result": numbers, "report_builds": 0}
 
     try:

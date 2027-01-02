@@ -38,6 +38,7 @@ from raycrafter.core.detector_parts import housing_warnings
 from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text, evaluation_z
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focus_curves import compute_field_curvature
 from raycrafter.core.glass_path import extrapolated_index_warnings
 from raycrafter.core.immersion import immersion_warnings
 from raycrafter.core.light_guide_image import compute_core_image
@@ -48,9 +49,7 @@ from raycrafter.core.plot_geometry import (
     collimation_text,
     detector_fraction_text,
     f_number_text,
-    field_name,
     field_of_view_text,
-    field_position_text,
     image_point_text,
     magnification_text,
     outside_clear_warnings,
@@ -79,6 +78,7 @@ from raycrafter.report import (
     report_page,
     report_sections,
     scan_figure,
+    two_photon_images_report,
     viewer_3d,
 )
 from raycrafter.report.aberration_report import (
@@ -108,15 +108,24 @@ from raycrafter.report.report_cards import (
     field_sweep_cards,
     illumination_cards,
     scan_cards,
+    scanned_light_html,
     spot_card,
     two_photon_cards,
     wavefront_cards,
+)
+from raycrafter.report.scan_fields import (
+    field_label,
+    is_scan,
+    label_with_position,
+    sweep_zero_name,
+    with_labels,
 )
 from raycrafter.report.theme import report_css
 from raycrafter.report.viewer_3d import json_for_script
 
 DEFAULT_TITLE = "Lens system report"
 REPORT_TITLE_KEY = "report_title"  # in the request that asks another process for a report
+LATE_PANEL_KEY = "late_panel"  # likewise: true if what takes long is to come later
 
 
 def message_html(message: str) -> str:
@@ -212,7 +221,14 @@ def evaluation_plane_section(state: OpticalState, image_plane_readouts: str) -> 
 def _evaluation_plane_svg(state: OpticalState, kind: str) -> str:
     """One plot of the evaluation-plane section: a chart for the curves, else inline SVG."""
     chart = chart_specs.evaluation_plane_chart(state, kind)
-    return chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
+    plot = chart_specs.plot_html(chart, lambda: figures.draw_named_plot(state, kind))
+    if kind != "field_curvature":
+        return plot
+    evaluated = evaluated_state(state)
+    zeroed = chart_specs.field_curvature_zero_text(
+        evaluated, compute_field_curvature(evaluated), "evaluation plane"
+    )
+    return f"<p><b>{html.escape(zeroed)}</b></p>{plot}"
 
 
 def counted(number: int, thing: str) -> str:
@@ -222,19 +238,47 @@ def counted(number: int, thing: str) -> str:
 
 def build_report_from_data(state_data: dict) -> str:
     """The report of a design given as ``state_to_dict`` data, e.g. sent from another process;
-    an entry ``report_title`` (not part of the state) is the page's title.
+    an entry ``report_title`` (not part of the state) is the page's title, and with
+    ``late_panel`` what takes long is left to be filled in (``build_report_html``).
 
     With no lens on the bench, the page only says so.
     """
     state_data = dict(state_data)
     title = state_data.pop(REPORT_TITLE_KEY, "")
+    late = state_data.pop(LATE_PANEL_KEY, False)
     # The catalogue tells the transmission which coating each lens has.
     model = OpticalModel(empty=True)
     model.state = state_from_dict(state_data)
-    return build_report_html(model, title)
+    return build_report_html(model, title, late_panel=late)
 
 
-def build_report_html(model: OpticalModel, title: str = "") -> str:
+def build_late_panel_from_data(state_data: dict) -> str:
+    """The part of a design's report that ``LATE_PANEL_KEY`` leaves out, as HTML."""
+    model = OpticalModel(empty=True)
+    model.state = state_from_dict(without_report_keys(state_data))
+    return two_photon_images_report.images_card_body(at_image_plane(model))
+
+
+def without_report_keys(state_data: dict) -> dict:
+    """The design of a request for a report: without what says how the report is to be."""
+    extra = (REPORT_TITLE_KEY, LATE_PANEL_KEY)
+    return {key: value for key, value in state_data.items() if key not in extra}
+
+
+def report_title(file_name: str, design_name: str | None, design_count: int) -> str:
+    """The report's title: the project file's name (or the default, where there is none), and
+    after a colon the named design it is of where the file has several, "Scan lens: Achromat"."""
+    title = file_name or DEFAULT_TITLE
+    return f"{title}: {design_name}" if design_name and design_count > 1 else title
+
+
+def model_report_title(model: OpticalModel) -> str:
+    """``report_title`` of what is on a model's bench."""
+    file_name = "" if model.project_path is None else model.project_path.stem
+    return report_title(file_name, model.current_design(), len(model.named_designs))
+
+
+def build_report_html(model: OpticalModel, title: str = "", late_panel: bool = False) -> str:
     """Trace the current system, draw every plot and return the whole report as HTML.
 
     Parameters
@@ -242,8 +286,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     model : OpticalModel
         The bench to report on. It is not changed.
     title : str
-        The page's title, the design's name. By default the name of the project file the model
-        was last saved to or opened from, if any, else "Lens system report".
+        The page's title. By default that of ``report_title``: the name of the project file the
+        model was last saved to or opened from, if any, else "Lens system report", and the
+        design on the bench where there are several.
+    late_panel : bool
+        Leave room for the simulated two-photon images, which take some 15 seconds, and do not work
+        them out: for the live report, which fills them in later (``raycrafter.report.late_panel``).
 
     Returns
     -------
@@ -387,13 +435,16 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             state, model.compute_light_outside_clear() if fast_trace.lit_outside_clear else []
         )
     )
-    ray_subtitle = " &middot; ".join(
-        [element_names]
-        + [
+    warnings = [with_labels(state, warning) for warning in warnings]
+    if is_scan(state):  # every scan point has the same light
+        lights = [scanned_light_html(state, stop_values)]
+    else:
+        lights = [
             field_html(index, beam, colours[index], stop_values[index])
             for index, beam in enumerate(state.fields)
         ]
-        + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
+    ray_subtitle = " &middot; ".join(
+        [element_names] + lights + [f"<b>{html.escape(warning)}</b>" for warning in warnings]
     )
 
     # The spot shows every field; the RMS radius quoted is the selected field's.
@@ -401,12 +452,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if len(state.fields) > 1:
         spot_subtitle = (
             f'<span style="color:{colours[state.selected_field_index]}">'
-            f"{field_name(state.selected_field_index)}: {spot_subtitle}</span>"
+            f"{field_label(state, state.selected_field_index)}: {spot_subtitle}</span>"
         )
 
     # "+ 0.0" turns a rounded -0.000 into 0.000.
     best_focus_text = f"{round(through_focus.best_offset, 3) + 0.0:+.3f}"
-    angle_text = f"{field_name(state.selected_field_index)}, at {field_position_text(selected)}"
+    angle_text = label_with_position(state, state.selected_field_index, ", at ")
     cards = [
         card_html(
             "rays",
@@ -480,11 +531,15 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             "field",
             "Field curvature",
             curvature.unavailable_reason,
-            "Best focus against field angle",
+            f"<b>{html.escape(chart_specs.field_curvature_zero_text(state, curvature))}</b>",
             lambda: chart_specs.plot_html(
-                chart_specs.field_curvature_chart(curvature, chief_ray_angle_deg(state, selected)),
+                chart_specs.field_curvature_chart(
+                    curvature,
+                    chief_ray_angle_deg(state, selected),
+                    sweep_zero_name(state, state.selected_field_index),
+                ),
                 lambda: figures.draw_field_curvature(
-                    curvature, chief_ray_angle_deg(state, selected)
+                    curvature, chief_ray_angle_deg(state, selected), zero_on_axis=True
                 ),
             ),
             "span-3",
@@ -495,12 +550,12 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     crossing_note = ""
     if not crossing.unavailable_reason:
         # High up: what it shows is easy to miss in the ray diagram.
-        cards.insert(1, crossing_card(crossing))  # after the ray diagram card
+        cards.insert(1, crossing_card(state, crossing))  # after the ray diagram card
         crossing_note = top_note_html(crossing)
 
-    cards += field_sweep_cards(state, footprint, rms_vs_field, colours)
+    cards += field_sweep_cards(state, footprint, rms_vs_field)
     cards += wavefront_cards(model, psf, sweep)
-    cards += two_photon_cards(model)
+    cards += two_photon_cards(model, late_panel)
     cards += [card_html(**card) for card in wavefront_detail_cards(state)]
     cards += colour_cards(model)
     for card in (zernike_card(state), seidel_card(state)):
@@ -523,7 +578,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         cards.append(card_html(**phantom_report.unavailable_card(phantom_run)))
     if phantom_light is None and collected is not None:
         cards.append(card_html(**collected))
-    landed = target_card(on_target)
+    landed = target_card(state, on_target)
     if landed is not None:
         cards.append(card_html(**landed))
 
@@ -560,14 +615,10 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if state.light_guide is not None:
         collimated_note += f'<p class="when">{html.escape(LIGHT_GUIDE_NOTE)}</p>'
 
-    page_title = title or (
-        model_with_plane.project_path.stem
-        if model_with_plane.project_path is not None
-        else DEFAULT_TITLE
-    )
+    page_title = title or model_report_title(model_with_plane)
     readings = {
         "layout": f"{counted(len(state.elements), 'element')}, {counted(len(state.fields), 'field')}",
-        "rays": f"{field_name(state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
+        "rays": f"{field_label(state, state.selected_field_index)}: RMS radius {rms_radius_text(spot, 'µm')}",
     }
     if core_rms_um is not None:
         readings["rays"] = f"Image of the core: RMS radius {core_rms_um:.4g} µm"
@@ -580,10 +631,8 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
     if off_axis and not footprint.unavailable_reason:
         readings["field"] = field_of_view_text(footprint)
     ideal_only = report_header.ideal_lenses_only(state)
-    field_names = [
-        f"{field_name(index)} at {field_position_text(light)}"
-        for index, light in enumerate(state.fields)
-    ]
+    without_glass = report_header.lenses_without_glass(state)
+    field_names = [label_with_position(state, index) for index in range(len(state.fields))]
     facts = report_header.HeaderFacts(
         spot=chip_trace.spot,
         plane_note=at_plane,
@@ -595,8 +644,9 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         stop_warnings=warnings,
         has_stop=stop is not None,
         ideal_only=ideal_only,
+        without_glass=without_glass,
         objective_left_out=objective_not_counted,
-        field_name=field_name(state.selected_field_index),
+        field_name=field_label(state, state.selected_field_index),
         image_spot=spot,
         field_angle_deg=math.inf if off_axis else 0.0,  # every field on the axis: judge the axis
         spots=chip_trace.spots,
@@ -613,6 +663,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
         readings,
         evaluation_section,
         report_sections.LIGHT_FIRST if collects else report_sections.SECTIONS,
+        full_rows=True,
     )
     generated = datetime.now().strftime("%d %B %Y, %H:%M")
     header = report_header.header_html(
@@ -629,6 +680,7 @@ def build_report_html(model: OpticalModel, title: str = "") -> str:
             sweep=sweep,
             transmission=transmission,
             ideal_only=ideal_only,
+            without_glass=without_glass,
             objective_left_out=objective_not_counted,
             field_name=judged_name,
             field_angle_deg=facts.field_angle_deg,

@@ -77,6 +77,7 @@ class ChiefRay:
     # and the phase of the chief ray on it.
     summed_radius_mm: float
     summed_phase_mm: float
+    radius_mm: float = float("inf")  # of the reference sphere (negative: a virtual exit pupil)
 
 
 class Nodes(NamedTuple):
@@ -451,15 +452,21 @@ class PupilWave:
         )
         return Nodes(phase, cosine_l, cosine_m, pupil_x, pupil_y, weights)
 
+    def tilt_coordinates(self, nodes: Nodes) -> tuple[np.ndarray, np.ndarray]:
+        """The two coordinates of the ``nodes`` that ``without_tilt`` fits its plane in."""
+        if self.tilt_in_pupil:
+            return nodes.pupil_x, nodes.pupil_y
+        return nodes.cosine_l, nodes.cosine_m
+
+    def error_at_nodes_waves(self, nodes: Nodes) -> np.ndarray:
+        """The wavefront error in waves at the ``nodes``, whose weighted RMS is ``rms_waves``."""
+        return self._error_at(nodes, nodes.phase_mm) / self.wavelength_mm
+
     def _error_at(self, nodes: Nodes, values: np.ndarray) -> np.ndarray:
         """``values`` at the ``nodes`` less their weighted least-squares plane (piston and tilt),
         in the coordinates ``without_tilt`` fits in. Each node counts by the square root of its
         weight, as ``without_tilt`` counts a ray by its amplitude."""
-        first, second = (
-            (nodes.pupil_x, nodes.pupil_y)
-            if self.tilt_in_pupil
-            else (nodes.cosine_l, nodes.cosine_m)
-        )
+        first, second = self.tilt_coordinates(nodes)
         return _fit_plane(values, first, second, np.sqrt(nodes.weight))[1]
 
     @property
@@ -469,8 +476,8 @@ class PupilWave:
         if not self.phase_mm.size:
             return float("nan")
         nodes = self.nodes
-        error = self._error_at(nodes, nodes.phase_mm)
-        return float(np.sqrt(np.average((error / self.wavelength_mm) ** 2, weights=nodes.weight)))
+        error_waves = self.error_at_nodes_waves(nodes)
+        return float(np.sqrt(np.average(error_waves**2, weights=nodes.weight)))
 
     def focus_parabola(self) -> tuple[float, float, float]:
         """The wavefront variance (waves^2) with the image plane moved by t mm along the axis:
@@ -495,6 +502,29 @@ class PupilWave:
             float(np.sum(weight * error * defocus)),
             float(np.sum(weight * defocus**2)),
         )
+
+    def refocused(self, shift_mm: float) -> PupilWave:
+        """This wave at a plane ``shift_mm`` further along the axis, without tracing it again: t N is
+        added to each phase, as ``focus_parabola`` explains. Near enough for small
+        moves; for large ones see ``reference_sphere.carried``. P is carried along the axis, not
+        along the chief ray, so the image is off P by the tilt that leaves; ``strehl`` looks for
+        its peak there."""
+
+        def moved(wave: PupilWave) -> PupilWave:
+            def along(cosine_l: np.ndarray, cosine_m: np.ndarray) -> np.ndarray:
+                return np.sqrt(wave.image_index**2 - cosine_l**2 - cosine_m**2)
+
+            wavelets = wave.wavelet_phase_mm
+            if wavelets.size:
+                wavelets = wavelets + shift_mm * along(wave.wavelet_l, wave.wavelet_m)
+            return replace(
+                wave,
+                phase_mm=wave.phase_mm + shift_mm * along(wave.cosine_l, wave.cosine_m),
+                wavelet_phase_mm=wavelets,
+            )
+
+        points = None if self.quadrature is None else moved(self.quadrature)
+        return replace(moved(self), quadrature=points)
 
     def best_focus_offset_mm(self) -> float:
         """How far behind the image plane (mm) the RMS wavefront error is smallest: the lowest

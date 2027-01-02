@@ -146,6 +146,13 @@ class CubeSettings(QWidget):
             self.coating_box.addItem(coating.coating, coating.key)
         self._send(self.coating_box, "coating")
         layout.addWidget(self.coating_box)
+        self.material_choice.custom_shown.connect(self._fit_coating_box)
+
+    def _fit_coating_box(self, is_custom: bool) -> None:
+        """Narrow the coating drop-down beside a custom glass's numbers."""
+        self.coating_box.setFixedWidth(
+            NARROW_COATING_BOX_WIDTH_PX if is_custom else COATING_BOX_WIDTH_PX
+        )
 
     def _share_box(self, setting: str, tooltip: str) -> QDoubleSpinBox:
         """A box for a share of the light in percent, reported as ``setting`` from 0 to 1."""
@@ -199,9 +206,6 @@ class CubeSettings(QWidget):
         # Light that goes straight on both times leaves by no side
         self.side_box.setEnabled(cube.cube.turns or cube.cube.turns_back)
         self.material_choice.show_material(cube.window.material)
-        self.coating_box.setFixedWidth(
-            NARROW_COATING_BOX_WIDTH_PX if self.material_choice.is_custom else COATING_BOX_WIDTH_PX
-        )
         show_coating(self.coating_box, cube.window.coating, len(WINDOW_COATINGS) + 1)
         self.coating_box.setToolTip(
             f"Anti-reflection coating of the outer faces\n{self.coating_box.currentText()}"

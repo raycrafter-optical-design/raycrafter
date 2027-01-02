@@ -1,16 +1,30 @@
 """The HTML report in a real browser (skipped where no browser is installed)."""
 
+import io
 import re
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from raycrafter.core import OpticalModel
+from raycrafter.core.examples import parabolic_scan_engine, parabolic_scan_engine_catalogue
+from raycrafter.core.state import state_to_dict
 from raycrafter.core.tolerance_analyses import run_tolerance_analysis
 from raycrafter.core.tolerances import set_tolerances
-from raycrafter.report import build_report_html
+from raycrafter.report import build_report_html, two_photon_images_report
+from raycrafter.report.html_report import build_report_from_data
+from raycrafter.report.late_panel import LatePanel
+from raycrafter.report.live_report import LiveReport
+from raycrafter.report.live_server import LiveReportServer
+from raycrafter.report.tolerance_data import read_data
+from raycrafter.report.tolerance_process import _answer
 from raycrafter.report.tolerance_report import build_tolerance_report
+from tests.test_unit.test_bench_tolerances import expander
 from tests.test_unit.test_tolerance_analyses import doublet_pair_state
+from tests.test_unit.test_tolerance_coverage import FOLD, folded_bench
+from tests.test_unit.test_two_photon_images import made_up_images, scan_bench
 
 
 @pytest.fixture
@@ -221,6 +235,65 @@ def test_a_field_chip_hides_and_shows_that_field_in_every_plot_and_in_3d(fields_
     page.locator('.field-chip[data-field="1"]').click()
     assert visible_count(page, '.linked[data-field="1"]') == before
     assert errors == []
+
+
+def test_the_grid_of_scan_points_hides_a_whole_line(browser, tmp_path):
+    """The angle at the end of a row hides its five scan points, and brings them back."""
+    model = OpticalModel(empty=True)
+    model.state = parabolic_scan_engine()
+    path = tmp_path / "scan.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    page.goto(path.as_uri())
+    line = page.locator(".scan-line").first
+    numbers = [int(each) for each in line.get_attribute("data-fields").split()]
+    line.click()
+    assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == numbers
+    assert page.locator('.scan-dot[aria-pressed="false"]').count() == 5
+    assert page.locator("#card-footprint_diagram .linked.field-hidden").count() >= 5
+    line.click()
+    assert page.evaluate("[...globalThis.raycrafterHiddenFields]") == []
+    for width in (1400, 800):  # the bar is higher where it wraps: a section stays clear of it
+        page.set_viewport_size({"width": width, "height": 900})
+        page.wait_for_timeout(200)
+        page.evaluate("document.querySelector('#sec-wavefront').scrollIntoView()")
+        page.wait_for_timeout(200)
+        bar = page.locator("nav.sections").bounding_box()
+        section = page.locator("#sec-wavefront").bounding_box()
+        assert section["y"] >= bar["y"] + bar["height"]
+    page.close()
+
+
+def test_the_maps_over_a_scan_are_drawn_and_a_hover_reads_the_cell(browser, tmp_path):
+    """#645: both maps, every cell with its value, and both values in the read-out."""
+    model = OpticalModel(empty=True)
+    model.state = parabolic_scan_engine_catalogue()
+    path = tmp_path / "scan.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    card = page.locator("#card-scan_map")
+    assert card.locator(".scan-map-view").count() == 2
+    assert card.locator(".scan-cell-text").count() == 2 * 81
+    card.locator(".scan-cell").first.hover()
+    said = card.locator(".chart-tip:visible").text_content()
+    assert "x=-10.00°, y=-10.00°" in said and "Strehl ratio" in said and "RMS wavefront" in said
+    assert "waves astigmatism" in said and "defocus" not in said
+    # With field curvature counted the values are worse, and the hover says why (#647)
+    before = card.locator(".scan-cell-text").all_text_contents()
+    box = card.get_by_label("Ignore field curvature and tilt")
+    assert box.is_checked() and card.locator(".scan-map-notes:visible").count() <= 1
+    box.click()
+    after = card.locator(".scan-cell-text").all_text_contents()
+    assert len(after) == 2 * 81 and float(after[0]) < float(before[0])
+    card.locator(".scan-cell").first.hover()
+    assert "waves defocus" in card.locator(".chart-tip:visible").text_content()
+    box.click()
+    assert card.locator(".scan-cell-text").all_text_contents() == before
+    assert errors == []
+    page.close()
 
 
 def test_resting_on_a_field_chip_dims_the_other_fields(fields_page):
@@ -491,9 +564,6 @@ def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
 ):
     """Save (top right of the live report) downloads a file that opens with no server and sends
     no request to it; the live page has no floating bar."""
-    from raycrafter.report.live_report import LiveReport
-    from raycrafter.report.live_server import LiveReportServer
-
     report = build_report_html(focused_model, "Test design")
     live_report = LiveReport(lambda design: report, min_interval_s=0.1)
     live_report.set_design(focused_model.state, "Test design")
@@ -530,3 +600,194 @@ def test_the_live_report_saves_a_copy_that_does_not_poll_the_server(
     assert [url for url in requests if url.startswith("http")] == []
     assert "revision?after" not in saved.read_text(encoding="utf-8")
     offline.close()
+
+
+def test_the_tolerance_reports_save_button_saves_a_working_copy(browser, tmp_path):
+    state = doublet_pair_state()
+    set_tolerances(state, monte_carlo_builds=20)
+    result = run_tolerance_analysis(state)
+    path = tmp_path / "tolerance.html"
+    path.write_text(build_tolerance_report(result, "doublets", state), encoding="utf-8")
+    page = browser.new_page(accept_downloads=True)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    assert download.value.suggested_filename.startswith("Tolerance_report_doublets_")
+    saved = tmp_path / "saved.html"
+    download.value.save_as(saved)
+    assert read_data(saved.read_text(encoding="utf-8")) == read_data(
+        path.read_text(encoding="utf-8")
+    )
+
+    # The copy draws the same charts, once, and can be saved again.
+    charts = page.locator(".chart svg").count()
+    page.goto(saved.as_uri())
+    assert page.locator(".chart svg").count() == charts
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    again = tmp_path / "again.html"
+    download.value.save_as(again)
+    assert again.read_text(encoding="utf-8") == saved.read_text(encoding="utf-8")
+    assert errors == []
+    page.close()
+
+
+def test_a_beam_expanders_tolerance_report_saves_with_its_numbers(browser, tmp_path):
+    """Its numbers are put in at the end of the page's body once the page is built."""
+    state = expander()
+    set_tolerances(state, monte_carlo_builds=12)
+    path = tmp_path / "expander.html"
+    _answer({"state": state_to_dict(state), "title": "Wider", "path": str(path)}, io.StringIO())
+    page = browser.new_page(accept_downloads=True)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    with page.expect_download() as download:
+        page.locator("#save-button").click()
+    saved = tmp_path / "saved.html"
+    download.value.save_as(saved)
+    numbers = read_data(path.read_text(encoding="utf-8"))
+    assert numbers is not None
+    assert read_data(saved.read_text(encoding="utf-8")) == numbers
+    assert errors == []
+    page.close()
+
+
+def test_a_report_with_a_part_not_checked_can_be_saved_and_an_unfinished_one_not(browser, tmp_path):
+    tools = folded_bench()
+    tools.set_element_tolerances(FOLD, **{k: 0.0 for k in ("decentre_mm", "tilt_deg", "turn_deg")})
+    state = tools.model.state
+    result = run_tolerance_analysis(state, monte_carlo=False)
+    html = build_tolerance_report(result, "Folded", state)
+    path = tmp_path / "folded.html"
+    path.write_text(html, encoding="utf-8")
+    page = browser.new_page()
+    page.goto(path.as_uri())
+    assert page.locator(".live-banner.not-checked").count() == 1
+    assert page.locator("#save-button").count() == 1
+    filling_in = html.replace("live-banner not-checked", "live-banner")
+    path.write_text(filling_in, encoding="utf-8")
+    page.goto(path.as_uri())
+    assert page.locator("#save-button").count() == 0
+    page.close()
+
+
+# ---------------------------------------- what a scan does to a two-photon image (#649)
+
+
+@pytest.fixture
+def images_page(browser, tmp_path, monkeypatch):
+    """The report of a two-photon scan, its images made up, and the errors the page raised."""
+    monkeypatch.setattr(
+        two_photon_images_report, "compute_two_photon_images", lambda state: made_up_images()
+    )
+    model = OpticalModel(empty=True)
+    model.state = scan_bench()
+    path = tmp_path / "report.html"
+    path.write_text(build_report_html(model), encoding="utf-8")
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path.as_uri())
+    page.wait_for_timeout(800)
+    yield page, errors
+    page.close()
+
+
+def test_the_pictures_of_a_scan_are_reached_with_tab_and_shown_large(images_page):
+    page, errors = images_page
+    pictures = page.locator(".scan-picture")
+    tops = [pictures.nth(index).bounding_box()["y"] for index in range(3)]
+    assert max(tops) - min(tops) < 2.0  # side by side
+    pictures.nth(0).focus()
+    page.keyboard.press("Tab")
+    focused = "document.activeElement.dataset.title || document.activeElement.className"
+    assert page.evaluate(focused) == "Dendrites with spines"
+    page.keyboard.press("Enter")
+    large, title = page.locator("#enlarged"), page.locator(".enlarged-title")
+    assert large.is_visible() and title.text_content() == "Dendrites with spines"
+    assert page.locator(".enlarged-plot image").count() == 9
+    wide = page.locator(".enlarged-plot svg").bounding_box()["height"]
+    assert wide > 1.4 * pictures.nth(1).bounding_box()["height"]
+    page.keyboard.press("ArrowRight")
+    assert title.text_content() == "Axons"
+    page.keyboard.press("Tab")  # stays in it
+    assert page.evaluate(focused) == "enlarged-close"
+    page.keyboard.press("Enter")
+    assert not large.is_visible() and page.evaluate(focused) == "Dendrites with spines"
+    for close in (
+        lambda: page.keyboard.press("Escape"),
+        lambda: page.locator(".enlarged-plot").click(),
+        lambda: page.mouse.click(5, 450),
+    ):
+        pictures.nth(2).click()
+        assert large.is_visible()
+        close()
+        assert not large.is_visible()
+    assert errors == []
+
+
+def test_a_map_of_the_brightness_reads_out_under_the_pointer(images_page):
+    page, errors = images_page
+    drawing = page.locator(".brightness-map svg").nth(2)
+    drawing.scroll_into_view_if_needed()
+    box = drawing.bounding_box()
+    left, bottom, width, height = two_photon_images_report.MAP_PLACE
+    for share, strehl in ((0.5, 1.0), (0.0, 0.5)):  # the middle, and the left edge
+        x = box["x"] + (left + (share + 0.002) * width) * box["width"]
+        page.mouse.move(x, box["y"] + (1.0 - bottom - 0.5 * height) * box["height"])
+        said = page.locator(".brightness-map .chart-tip").nth(2).inner_text().split("\n")
+        assert said[0].startswith(f"x={10.0 * share - 5.0:.1f}°")
+        assert said[1:] == [
+            f"{100.0 * strehl:.0f} % of the brightest scan point",
+            f"{strehl**-0.5:.2f} times the laser power makes up for it",
+            f"Strehl ratio {strehl:.2f}",
+        ]
+    assert errors == []
+
+
+def test_on_a_narrow_page_the_pictures_are_one_under_the_other(images_page):
+    page, _errors = images_page
+    page.set_viewport_size({"width": 420, "height": 800})
+    page.wait_for_timeout(300)
+    boxes = [page.locator(".scan-picture").nth(index).bounding_box() for index in range(3)]
+    assert boxes[0]["y"] + boxes[0]["height"] < boxes[1]["y"] < boxes[2]["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_the_live_page_fills_the_images_in_when_they_are_ready(browser):
+    ready = threading.Event()
+
+    def work_out(design: dict) -> str:
+        assert ready.wait(30.0)
+        return two_photon_images_report.images_html(made_up_images())
+
+    live_report = LiveReport(build_report_from_data, 0.1, LatePanel(work_out, ready.set))
+    live_report.set_design(scan_bench(), "Test design")
+    server = LiveReportServer(live_report)
+    server.start()
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    try:
+        deadline = time.monotonic() + 60
+        while live_report.latest()[0] == 0:
+            assert time.monotonic() < deadline, "no report built"
+            time.sleep(0.05)
+        page.goto(server.url)
+        card = page.locator("#card-two_photon_images")
+        assert "Working it out…" in card.inner_text()
+        assert page.locator("#card-two_photon svg").count() >= 1  # the rest is there
+        ready.set()
+        card.locator(".scan-picture").first.wait_for(timeout=10_000)
+        assert card.locator(".chart svg").count() >= 1 and "Working" not in card.inner_text()
+        card.locator(".scan-picture").first.click()
+        assert page.locator("#enlarged").is_visible()
+        assert errors == []
+    finally:
+        ready.set()
+        page.close()
+        server.stop()
+        live_report.stop()

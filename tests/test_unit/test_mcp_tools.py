@@ -257,6 +257,14 @@ def test_adding_with_no_position_is_refused_while_the_image_gap_is_locked(tools,
     assert tools.get_design() == before
 
 
+def test_set_ignore_field_curvature(tools):
+    design = tools.get_design()
+    assert not design["ignores_field_curvature"] and design["ignores_field_curvature_automatic"]
+    design = tools.set_ignore_field_curvature(True)
+    assert design["ignores_field_curvature"] and not design["ignores_field_curvature_automatic"]
+    assert not tools.set_ignore_field_curvature(None)["ignores_field_curvature"]
+
+
 def test_set_colour_rule(tools):
     assert tools.get_design()["colour_rule"] == "wavelength"
     tools.add_field()

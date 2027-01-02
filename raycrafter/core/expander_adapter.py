@@ -8,7 +8,7 @@ It has no Qt code.
 from __future__ import annotations
 
 from raycrafter.core.build_limits import FROM_BEAM
-from raycrafter.core.expander_measures import LARGEST_DECENTRE_MM
+from raycrafter.core.expander_measures import LARGEST_DECENTRE_MM, ExpanderMeasures
 from raycrafter.core.expander_request import (
     FOCUS_ALLOWED,
     NO_FOCUS,
@@ -122,8 +122,7 @@ def _facts(design: FoundDesign) -> list[Fact]:
         Fact(
             "Space may be off by",
             f"{expander.spacing_error_mm:.2g} mm",
-            f"the gap behind {design.parts[expander.adjusted_gap - 1].part_number} alone, until the "
-            "Strehl ratio is a fifth lower",
+            f"{_what_is_set(design, expander)} alone, until the Strehl ratio is a fifth lower",
         ),
     ]
     if len(expander.wavelengths_nm) > 1:
@@ -140,6 +139,13 @@ def _facts(design: FoundDesign) -> list[Fact]:
         )
     )
     return facts
+
+
+def _what_is_set(design: ExpanderDesign, expander: ExpanderMeasures) -> str:
+    """The distance that makes the light parallel, in words."""
+    if expander.focused_part:
+        return f"the focus of the {expander.focused_part}"
+    return f"the gap behind {design.parts[expander.adjusted_gap - 1].part_number}"
 
 
 def _why_nothing(

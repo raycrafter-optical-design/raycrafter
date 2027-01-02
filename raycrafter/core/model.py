@@ -92,6 +92,7 @@ from raycrafter.core import (
     named_designs,
     oap_parts,
     obstructions,
+    own_focus,
     phantom_settings,
     placement,
     plate_tilt,
@@ -274,10 +275,13 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     @staticmethod
     def make_objective(
-        objective: AplanaticObjective, z: float = INITIAL_LENS_Z, label: str = ""
+        objective: AplanaticObjective,
+        z: float = INITIAL_LENS_Z,
+        label: str = "",
+        to_sample: bool = False,
     ) -> PlacedLens:
         """A datasheet objective with its principal plane at ``z`` (``placement.make_objective``)."""
-        return placement.make_objective(objective, z, label)
+        return placement.make_objective(objective, z, label, to_sample)
 
     @keeps_instruments
     def set_objective(self, element_index: int, objective: AplanaticObjective) -> None:
@@ -507,10 +511,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     def delete_element(self, element_index: int) -> None:
         """Remove one element and the locks either side of it (``placement.delete_element``);
-        an element of a cage cube, which is one part, removes the whole cube
-        (``instruments.single_part_indices``)."""
-        if instruments.single_part_indices(self.state, element_index) is not None:
-            self.remove_instrument(element_index)
+        an element of a part that is one, such as a cage cube, removes the whole part
+        (``instruments.single_part_indices``), also where the light meets it again on its way back."""
+        part = return_pass.part_index(self.state, element_index)
+        if instruments.single_part_indices(self.state, part) is not None:
+            self.remove_instrument(part)
         else:
             self._delete_one_element(element_index)
 
@@ -663,6 +668,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         """Choose which combinations of the scanners' angles are fields (see
         ``scanners.set_scan_pattern``)."""
         scanners.set_scan_pattern(self.state, pattern)
+
+    def set_ignore_field_curvature(self, ignore: bool | None) -> None:
+        """Choose whether each point of the field is judged at its own best focus, None for the
+        automatic choice (see ``own_focus.set_ignore_field_curvature``)."""
+        own_focus.set_ignore_field_curvature(self.state, ignore)
 
     # ---------------------------------------------------------------- replacing lenses
 
@@ -1181,13 +1191,22 @@ class OpticalModel(ModelFiles, ModelAnalyses):
         ``move_source`` False, as for "Lock focus", only the image plane moves
         (``focusing.focus_z``). ``criterion`` is ``focus_criterion`` if left out.
 
+        With the gap to the image plane locked and a cover glass in front of it, the two move
+        together instead (``focusing.focus_by_moving_sample``).
+
         Raises
         ------
         ValueError
             If the gap to the image plane is locked, or there is nowhere to focus.
         """
-        placement.refuse_if_image_gap_locked(self.state, "focus")
         criterion = self.focus_criterion if criterion is None else criterion
+        if (
+            move_source
+            and self.state.image_gap_locked
+            and focusing.sample_gap_index(self.state) is not None
+        ):
+            return focusing.focus_by_moving_sample(self.state, criterion)
+        placement.refuse_if_image_gap_locked(self.state, "focus")
         if move_source:
             return focusing.autofocus(self.state, criterion)
         self.state.image_z = focusing.focus_z(self.state, criterion)

@@ -228,6 +228,20 @@ class FieldTools:
         self.model.set_colour_rule(rule)
         return self.get_design()
 
+    def set_ignore_field_curvature(self, ignore: bool | None = None) -> dict:
+        """Choose whether field curvature and tilt of the focal plane count as blur.
+
+        True: every point of the field is judged at its own best focus, which is right for
+        scanning thick tissue: the image is then taken from a curved or tilted sheet, as sharp
+        everywhere. False: all on one flat plane, as for a camera or a thin sample. None: by
+        itself, True where a mirror scans and False otherwise, as in a new design.
+        Astigmatism counts either way. It decides what the tolerance analysis judges by, and is
+        saved with the design. ``get_design`` says what holds (``ignores_field_curvature``) and
+        whether by itself (``ignores_field_curvature_automatic``).
+        """
+        self.model.set_ignore_field_curvature(ignore)
+        return self.get_design()
+
     def set_rays_per_field(self, ray_count: int) -> dict:
         """Set how many rays are drawn across every field: an odd number from 3 to 31.
 

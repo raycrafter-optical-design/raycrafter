@@ -56,6 +56,7 @@ from raycrafter.core.analysis import transmitted
 from raycrafter.core.beam_profile import ray_weights
 from raycrafter.core.clear_aperture import LightOutside, light_outside_in_trace
 from raycrafter.core.detector import pupil_points
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.field_sweep import checked_max_angle, why_no_sweep
 from raycrafter.core.fields import pivoted, swung_to_angle, tilted_across
 from raycrafter.core.image_surface import inside_image_aperture
@@ -118,6 +119,7 @@ class VignettingResult:
     unaimable_angles_deg: list[float] = field(default_factory=list)  # as in FootprintResult
     unavailable_reason: str = ""
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # Light not lost but outside a lens's stated clear aperture (#145), its share at each angle:
     # the lenses with a share worth a warning at some angle, the largest first
     outside_clear: list[LightOutside] = field(default_factory=list)
@@ -171,6 +173,7 @@ def compute_vignetting(
         transmitted=np.zeros(points),
         relative_illumination=np.full(points, np.nan),
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
     )
     _find_losses(state, result)
     light = state.selected_field

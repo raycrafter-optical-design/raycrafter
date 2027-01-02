@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_SCANNER, limit_rows
 from raycrafter.core.found_on_bench import SHORTEST, BenchObjective, objective_for
 from raycrafter.core.relay_request import PLAIN
+from raycrafter.core.relay_to_buy import SAME_MAGNIFICATION
 from raycrafter.core.search_form import (
     AT_LEAST,
     AT_MOST,
@@ -36,14 +38,19 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_forms import (
     BACK_APERTURE,
     BEAM_DIAMETER,
+    FOCAL_PLANE,
     LARGEST_SCAN_DEG,
     LASER_NM,
     MIRROR_RELAY,
     PULSE,
     SCAN_AND_TUBE,
+    bow_row,
     coating_row,
     colours_row,
     colours_words,
+    flat_words,
+    focal_plane_row,
+    focal_plane_words,
     in_words,
     lens_number_words,
     maker_words,
@@ -51,7 +58,6 @@ from raycrafter.core.search_forms import (
     profile_box,
     profile_words,
     pulse_row,
-    scanner_row,
     shared_hints,
     shared_problem,
     time_words,
@@ -69,10 +75,14 @@ from raycrafter.core.search_objective import (
     objective_words,
     unconfirmed_words,
 )
+from raycrafter.core.search_scanners import (
+    angle_within_reach,
+    scanner_choices,
+    scanner_row,
+)
 from raycrafter.core.search_sketch import IMAGE, Sketch, SketchPlane, add_space, scan_and_tube
-from raycrafter.lenscatalog.scanners import load_scanners
 
-RELAY_MINUTES = "20 to 40 minutes"  # measured with six lenses in December 2026: 24 to 39
+RELAY_MINUTES = "6 to 40 minutes"  # six lenses: 6 for one wavelength with three workers, 39 for a range with none
 RELAY_MINUTES_ANY_COATING = "up to 70 minutes"  # 65, where the same with coatings took 45
 
 RELAYS = Family(
@@ -117,7 +127,12 @@ def _angle_rows(to_mirror: bool) -> tuple[Row, ...]:
     typed = Row(
         ANGLE,
         "Scan angle",
-        (number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),),
+        (
+            replace(
+                number("angle_deg", 13.0, "\u00b0", (0.5, LARGEST_SCAN_DEG), 1, sign=EITHER_SIDE),
+                follows=angle_within_reach(13.0),
+            ),
+        ),
         held=UP_TO,
     )
     return (typed,) if to_mirror else angle_rows(typed, magnifies=16.0, field_mm=1.1)
@@ -128,7 +143,6 @@ def _goal_row(to_mirror: bool) -> Row:
     if not to_mirror:
         boxes = back_aperture_boxes("back_mm", 20.0, (1.0, 60.0), na=0.8)
         return Row("back", BACK_APERTURE, boxes, held=EXACTLY)
-    scanners = tuple((name, name) for name, entry in load_scanners().items() if not entry.is_pair)
     return Row(
         "next",
         "Beam on the next mirror",
@@ -138,12 +152,13 @@ def _goal_row(to_mirror: bool) -> Row:
                 "next_mirror",
                 CHOICE,
                 PLAIN,
-                choices=((PLAIN, "another"), *scanners),
+                choices=(*scanner_choices(), (PLAIN, "plain mirror")),
                 text="on a",
                 tip="The next scanning mirror",
             ),
         ),
         held=EXACTLY,
+        words_below=True,
     )
 
 
@@ -155,6 +170,36 @@ def _minutes(values: Values) -> str:
 def widened(values: Values) -> float:
     """How many times wider the relay makes the laser: what fills the back aperture."""
     return light_goes_onto_mm(values) / values["beam_mm"]
+
+
+def keeps_width(values: Values) -> bool:
+    """True if the beam is as wide on the next mirror as on the first, as far as the search goes by: only
+    then does it look at symmetric relays and at one scan lens bought twice."""
+    return abs(widened(values) - 1.0) <= SAME_MAGNIFICATION
+
+
+def enlarged_words(values: Values) -> str:
+    """What a relay between mirrors does to the beam's width, in a few words."""
+    if keeps_width(values):
+        return "keeps the beam's width (1:1)"
+    if widened(values) < 1.0:  # refused: these searches only keep or enlarge the beam
+        return "narrower than on the first mirror"
+    return f"enlarges the beam {widened(values):.3g}\u00d7"
+
+
+def width_outlook(values: Values) -> tuple[str, str]:
+    """The same as a heading, and what follows from it."""
+    words = enlarged_words(values)
+    heading = f"{words[0].upper()}{words[1:]}"
+    if keeps_width(values):
+        return heading, "To enlarge it, ask for a wider beam on the next mirror."
+    if widened(values) < 1.0:
+        return heading, "This search only keeps the beam's width or enlarges it."
+    return heading, (
+        f"From {values['beam_mm']:g} mm on the first mirror to {values['next_mm']:g} mm on the next. "
+        "Symmetric relays, and two of one pre-built scan lens, only work 1:1: to see those too, set both "
+        "beams to the same width."
+    )
 
 
 def angle_at_mirror_deg(values: Values) -> float:
@@ -187,7 +232,8 @@ def asked_in_words(values: Values) -> str:
         f"beam diameter {values['beam_mm']:g} mm ({profile_words(values)}) at "
         f"\u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
         f"onto {light_goes_onto_mm(values):g} mm"
-        f"{' on the next mirror' if onto_mirror(values) else ''}, {in_words(values)}"
+        f"{f' on the next mirror ({enlarged_words(values)})' if onto_mirror(values) else ''}, {in_words(values)}"
+        f"{flat_words(values)}"
     )
 
 
@@ -241,7 +287,7 @@ def scan_and_tube_form(
         at_objective = f"\u00b1{math.degrees(math.atan(slope)):.2f}\u00b0 at the {place}"
         shows = f"\u00b1{angle_at_mirror_deg(values):.1f}\u00b0 at the mirror, "
         if onto_mirror(values):
-            goal = {"next": f"made {ratio:.3g}\u00d7 as wide"}
+            goal = {"next": enlarged_words(values)}
         else:
             goal = {
                 "back": f"made {ratio:.3g}\u00d7 wider, to fill it{too_wide_words(values)}",
@@ -251,6 +297,7 @@ def scan_and_tube_form(
         return {
             **shared_hints(values),
             **goal,
+            FOCAL_PLANE: focal_plane_words(values),
             RELAY_ROOM: (
                 "from the last glass: for the next mirror and its mount"
                 if onto_mirror(values)
@@ -299,7 +346,7 @@ def scan_and_tube_form(
             else "Fills an objective's back aperture with a scanned laser that stays still there."
         ),
         rows=(
-            scanner_row(),
+            scanner_row(4.0),
             Row(
                 "beam",
                 BEAM_DIAMETER,
@@ -310,6 +357,7 @@ def scan_and_tube_form(
             *_angle_rows(to_mirror),
             _goal_row(to_mirror),
             colours_row(LASER_NM),
+            focal_plane_row(),
             Row(
                 "lenses",
                 "Lenses, at most",
@@ -371,12 +419,14 @@ def scan_and_tube_form(
                 (number("wander_percent", 3.0, " %", (0.1, 20.0), 1),),
                 held=AT_MOST,
             ),
+            bow_row(),
             pulse_row(),
             *limit_rows(FROM_SCANNER),
         ),
         sketch=sketch,
         asked=asked_in_words,
         outlook=lambda values: [
+            *([width_outlook(values)] if onto_mirror(values) else []),
             (
                 "The two are chosen as one",
                 "What one lens does wrong the other may put right. The best pair chosen one by "

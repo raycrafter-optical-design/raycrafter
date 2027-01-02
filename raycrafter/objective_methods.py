@@ -57,6 +57,7 @@ class ObjectiveMethods:
         field_limit: dict | None = None,
         front_z_mm: float | None = None,
         label: str = "",
+        to_sample: bool | None = None,
     ) -> ElementInfo:
         """Put a datasheet objective on the bench and return its snapshot.
 
@@ -67,7 +68,14 @@ class ObjectiveMethods:
         field and the wavefront is a perfect objective's: the wavefront, Strehl, PSF and MTF
         analyses work on it. The light leaves collimated, tilted by atan(object height / f).
         It is a paraxial lens of focal length ``focal_length_mm`` at its principal plane, whose
-        object focus is n f in front of it. It cannot be turned round, be the stop, be written
+        object focus is n f in front of it.
+
+        With ``to_sample`` (or turned round later, ``flip_lens``) it sends light to a sample behind
+        it instead, as in a scanning microscope: parallel light comes to a focus n f behind it, n
+        being the index of that gap, with the wavefront error it came with. Its NA and back aperture
+        stop what they would in a real one. ``ElementInfo.flipped`` is then True.
+
+        It cannot be the stop, be written
         to a ZMX file or have a Seidel analysis. Refractive only: no dispersion, transmission
         loss, apodisation or polarisation.
 
@@ -88,7 +96,7 @@ class ObjectiveMethods:
         pupil_diameter_mm : float, optional
             The back aperture's diameter (default 2 f NA).
         pupil_distance_mm : float, optional
-            The back aperture's distance behind the principal plane (default f, the back focal
+            The back aperture's distance from the principal plane, away from the sample (default f, the back focal
             plane, which makes the objective telecentric in object space).
         field_limit : dict, optional
             How much of the NA cone an off-axis object point sends in. Left out:
@@ -104,6 +112,9 @@ class ObjectiveMethods:
             element.
         label : str
             A name to show instead of "Objective f=... NA ...".
+        to_sample : bool, optional
+            True if its light goes to the sample, False if it comes from there. Left out: to the
+            sample if the light is beams and a lens or a mirror is in front of it.
 
         Raises
         ------
@@ -123,6 +134,7 @@ class ObjectiveMethods:
             pupil_distance_mm=pupil_distance_mm,
             field_limit=field_limit,
             front_z_mm=front_z_mm,
+            to_sample=to_sample,
         )
         result = self._call(
             "add_objective",

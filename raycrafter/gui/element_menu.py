@@ -8,7 +8,7 @@ from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import QInputDialog, QMenu
 
 from raycrafter.core.back_aperture import back_aperture_problem, has_no_size
-from raycrafter.core.element_drawing import black_box_facing
+from raycrafter.core.element_drawing import black_box_facing, objective_side_text
 from raycrafter.core.instruments import instrument_id, single_part_indices
 from raycrafter.core.lens_swap_request import swap_problem
 from raycrafter.core.return_pass import is_met_twice, part_index
@@ -96,10 +96,10 @@ def build_element_menu(window: MainWindow, element_index: int) -> QMenu:
     if not isinstance(element, PlacedMirror) and not in_instrument:  # mirrors cannot turn
         flip_action = menu.addAction("Flip assembly\tF" if in_assembly else "Flip\tF")
         flip_action.setEnabled(
-            in_assembly or (isinstance(element, PlacedLens) and not element.is_paraxial)
+            in_assembly or (isinstance(element, PlacedLens) and element.has_two_sides)
         )
         if isinstance(element, PlacedLens) and element.is_objective:
-            flip_action.setToolTip("A datasheet objective has one way round")
+            flip_action.setToolTip(f"Turn it round. Now: {objective_side_text(element)}")
             menu.setToolTipsVisible(True)
         if is_beam_splitter_cube(element) and not in_assembly:
             flip_action.setEnabled(False)

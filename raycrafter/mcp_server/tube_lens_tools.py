@@ -53,6 +53,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         as_built: bool = True,
         adjustments: bool = True,
         build_errors: dict | None = None,
+        flat_field: bool = True,
         save_folder: str | None = None,
     ) -> dict:
         """Find a tube lens made of 1 to 3 catalogue lenses (Thorlabs, Edmund Optics) that is
@@ -64,7 +65,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         objective's back aperture); field_deg, the largest angle of the beam to the axis (half
         the full field); wavelengths_nm (1 or more; the middle one is the reference).
         colours_together: true if the wavelengths form one image at once (lateral colour then
-        counts), false if they are used one at a time. One flat image plane serves all.
+        counts), false if they are used one at a time.
 
         Every design has the focal length asked for wherever a gap can give it; where none
         can, up to focal_tolerance_percent (1) off is taken, and its notes say so. Starting
@@ -92,6 +93,9 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
         largest_gdd_fs2, the most dispersion the glass may add, or pulse_fs with
         longest_pulse_fs (FWHM in front and behind), at pulse_wavelength_nm (the middle one). Ask
         for these rather than sort the designs yourself: the search finds the best WITH them.
+
+        flat_field: true for a camera (default), false for scanning in thick tissue, where each
+        angle is judged in its own focus and field curvature is not blur. ASK which it is for.
 
         Then tube_lens_search_status(job_id) now and then, and tube_lens_search_result(job_id)
         once it is done. finish_tube_lens_search(job_id) ends it early with the best so far;
@@ -129,6 +133,7 @@ def tube_lens_job_tools(jobs: TubeLensJobs) -> list[Callable]:
             as_built=as_built,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, OBJECTIVE_LIMITS),
+            flat_field=flat_field,
         )
         return jobs.status(jobs.start(request, save_folder))
 

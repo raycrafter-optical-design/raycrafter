@@ -21,12 +21,12 @@ It has no Qt code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 
 import numpy as np
 
 from raycrafter.core import fast_trace
-from raycrafter.core.fast_trace import Traced
+from raycrafter.core.fast_trace import Light, Traced
 from raycrafter.core.lens_search import NOT_ALLOWED, SearchTask, Stop
 from raycrafter.core.mount_presets import DEFAULT_MOUNT, MountPreset
 from raycrafter.core.mounting_loss import mounting_loss_waves
@@ -34,6 +34,7 @@ from raycrafter.core.mounting_loss import mounting_loss_waves
 # Waves of merit added for each degree, or each per cent, over a limit ...
 WAVES_PER_DEGREE_OVER = 0.1
 WAVES_PER_PERCENT_OVER = 0.05
+WAVES_PER_TIMES_BOW = 1.0  # for a focal plane twice as curved as allowed
 WAVES_PER_PERCENT_OF_FOCAL_LENGTH = 0.1  # for a focal length that is not the one asked for
 # ... and for each degree within it: of two designs as sharp, the more telecentric is first
 WAVES_PER_DEGREE_WITHIN = 0.002
@@ -75,6 +76,8 @@ class ScanTask(SearchTask):
     mirror_nearer : float
         How much nearer than the front focal point the mirror starts, as a share of
         ``mirror_slack_mm``: the light is narrower then at every lens behind it.
+    largest_bow_mm : float
+        How far the best foci of the field may lie from each other along the axis.
     """
 
     least_mirror_room_mm: float = 18.0
@@ -86,6 +89,7 @@ class ScanTask(SearchTask):
     mounting_loss_weight: float = 0.0
     mount: MountPreset = DEFAULT_MOUNT
     mirror_nearer: float = 0.0
+    largest_bow_mm: float = np.inf
 
     @property
     def mirror_slack_mm(self) -> float:
@@ -187,12 +191,14 @@ class ScanTask(SearchTask):
         worst point of the field, and the merit: ``EVENNESS_POWER``'s mean of the wavefront
         errors and what errors of mounting add, plus what the focal length, the angle at the
         image and the error of the scan add."""
-        traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
-        even_focus(traced, self.light.own_focus)
+        light = light_for_bow(self.light, self.largest_bow_mm)
+        traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, light)
+        bow_cost = over_bow_waves(traced, light, self.largest_bow_mm)
+        even_focus(traced, self.light.own_focus, self.light.flat_field)
         merit = self.with_mounting_loss(
             even_merit(traced.rms_waves), combination, gaps_mm, pupil_distance_mm
         )
-        merit = merit + self._focal_length_cost(combination, gaps_mm)
+        merit = merit + bow_cost + self._focal_length_cost(combination, gaps_mm)
         error = self.scan_error_percent(traced)
         merit = merit + self._over(
             self.slope_deg(traced), np.where(np.isfinite(error), error, 100.0)
@@ -214,10 +220,29 @@ def even_merit(rms_waves: np.ndarray) -> np.ndarray:
     return (rms_waves**EVENNESS_POWER).mean(axis=(1, 2)) ** (1.0 / EVENNESS_POWER)
 
 
-def even_focus(traced: Traced, own_focus: bool = False) -> None:
+def light_for_bow(light: Light, largest_bow: float) -> Light:
+    """The light to trace where the bow of the focal plane has a limit: with one plane for the whole
+    field, from which ``over_bow_waves`` sees how far each point's own focus is. ``even_focus`` then
+    gives each its own all the same."""
+    return light if np.isinf(largest_bow) else replace(light, flat_field=True)
+
+
+def over_bow_waves(traced: Traced, light: Light, largest_bow: float) -> np.ndarray | float:
+    """Waves of merit for a focal plane more curved than allowed, in the unit of ``focus_mm``; before
+    ``even_focus``, of light from ``light_for_bow``."""
+    if np.isinf(largest_bow):
+        return 0.0
+    square = np.maximum(traced.focus_square[:, :, light.reference], 1e-30)
+    bow = np.ptp(-traced.focus_linear[:, :, light.reference] / square, axis=1)
+    times_over = np.where(np.isfinite(bow), bow / largest_bow - 1.0, 100.0)
+    return WAVES_PER_TIMES_BOW * np.maximum(0.0, times_over)
+
+
+def even_focus(traced: Traced, own_focus: bool = False, flat_field: bool = True) -> None:
     """Move the common image plane of each combination, in place, to where the worst field and
     wavelength is best: ``fast_trace`` puts it where the mean square error is least. ``own_focus``:
-    each wavelength has a plane of its own (``Light.own_focus``)."""
+    each wavelength has a plane of its own (``Light.own_focus``); without ``flat_field`` each field
+    has (``Light.flat_field``)."""
     if not len(traced.focus_mm):
         return
     usable = np.where(traced.rms_waves.max(axis=(1, 2)) < fast_trace.NO_RESULT)[0]
@@ -225,12 +250,26 @@ def even_focus(traced: Traced, own_focus: bool = False) -> None:
     if not count:
         return
     fields, wavelengths = traced.rms_waves.shape[1:]
+    fields_apart = 1 if flat_field else fields
+    wavelengths_apart = wavelengths if own_focus else 1
+    planes = fields_apart * wavelengths_apart
+    # A row for each image plane, of the points that are judged on it: by combination, and then by
+    # the fields and the wavelengths that have planes of their own
+    by_shares = (
+        count,
+        fields_apart,
+        fields // fields_apart,
+        wavelengths_apart,
+        wavelengths // wavelengths_apart,
+    )
 
     def by_plane(values: np.ndarray) -> np.ndarray:
-        """A row for each image plane, of the points that are judged on it."""
-        if own_focus:
-            return np.swapaxes(values, 1, 2).reshape(count * wavelengths, fields)
-        return values.reshape(count, -1)
+        return np.swapaxes(values.reshape(by_shares), 2, 3).reshape(count * planes, -1)
+
+    def by_point(values: np.ndarray) -> np.ndarray:
+        """Back from ``by_plane``."""
+        swapped = (by_shares[0], by_shares[1], by_shares[3], by_shares[2], by_shares[4])
+        return np.swapaxes(values.reshape(swapped), 2, 3).reshape(count, fields, wavelengths)
 
     square = by_plane(traced.focus_square[usable])
     linear = by_plane(traced.focus_linear[usable])
@@ -251,14 +290,9 @@ def even_focus(traced: Traced, own_focus: bool = False) -> None:
         chosen = shift[np.arange(len(shift)), best]
         low, high = chosen - step, chosen + step
     squared = at_mean + 2.0 * linear * chosen[:, None] + square * chosen[:, None] ** 2
-    rms = np.sqrt(np.maximum(squared, 0.0))
-    if own_focus:
-        moved = chosen.reshape(count, 1, wavelengths)
-        rms = np.swapaxes(rms.reshape(count, wavelengths, fields), 1, 2)
-    else:
-        moved = chosen[:, None, None]
-    traced.rms_waves[usable] = rms.reshape(count, fields, wavelengths)
-    traced.focus_mm[usable] += moved[:, 0, wavelengths // 2 if own_focus else 0]
+    moved = by_point(np.repeat(chosen[:, None], square.shape[1], axis=1))
+    traced.rms_waves[usable] = by_point(np.sqrt(np.maximum(squared, 0.0)))
+    traced.focus_mm[usable] += moved[:, 0, wavelengths // 2]
     traced.focus_linear[usable] += traced.focus_square[usable] * moved
     # The middle of a beam lands elsewhere on another plane, by its slope there
     slope = traced.slope[usable]

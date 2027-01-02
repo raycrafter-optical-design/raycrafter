@@ -26,6 +26,7 @@ from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as DrawingPath
 
 from raycrafter import palette
+from raycrafter.core.examples import two_photon_cousa
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront_results import compute_psf
@@ -41,7 +42,15 @@ SIZE_PX = 320
 LINE_SCALE = 0.48
 MINIMUM_LINE_WIDTH_PT = 0.55
 SPOT_ZOOM = 1.22
-MAPS = {"psf", "two_photon", "wavefront_map", "image_simulation", "grid_distortion", "footprint"}
+MAPS = {
+    "psf",
+    "scan_map",
+    "two_photon",
+    "wavefront_map",
+    "image_simulation",
+    "grid_distortion",
+    "footprint",
+}
 CENTRED = {"spot_diagram", "colour_spot", "detector", "footprint_diagram", "back_aperture"}
 EXAMPLE_WAVELENGTHS_NM = [486.0, 587.0, 656.0]
 PSF_PIXEL_UM = 0.8  # PSF_PIXELS of these show about 3 Airy radii either side of the peak
@@ -224,6 +233,7 @@ OWN_DESIGN: dict[str, Callable[[], Figure]] = {
     "psf": psf_figure,
     "two_photon": two_photon_figure,
     "two_photon_scan": lambda: draw_named_plot(two_photon_state(), "two_photon_scan"),
+    "scan_map": lambda: draw_named_plot(two_photon_cousa(), "scan_map"),
     "colour_spot": colour_spot_figure,
     "vignetting": vignetting_figure,
     "zernike_triangle": zernike_triangle_figure,
@@ -273,7 +283,7 @@ def _thin(axes) -> None:
         line.set_linewidth(max(line.get_linewidth() * LINE_SCALE, MINIMUM_LINE_WIDTH_PT))
         line.set_markersize(line.get_markersize() * LINE_SCALE)
     for collection in axes.collections:
-        sizes = collection.get_sizes()
+        sizes = collection.get_sizes() if hasattr(collection, "get_sizes") else ()
         if len(sizes):
             collection.set_sizes(sizes * LINE_SCALE**2)
         widths = collection.get_linewidths()

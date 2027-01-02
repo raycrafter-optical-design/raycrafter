@@ -36,7 +36,8 @@ def test_report_gives_the_field_of_view_once_a_field_is_off_the_axis(focused_mod
     focused_model.state.selected_field.angle_deg = 3.0
     page = build_report_html(focused_model)
     assert '<span class="label">Field of view</span>' in page
-    assert "mm over ±3 deg" in page and "Field of view: x " in page
+    card = page[page.index('data-card="footprint"') :].split("</section>")[0]
+    assert "mm over ±3 deg" in card and "image x=" not in card  # no list of field positions
 
 
 def test_a_marked_back_aperture_adds_its_three_plots(focused_model):

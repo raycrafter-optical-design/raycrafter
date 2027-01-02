@@ -12,7 +12,7 @@ beam expander ``expander_measures``). It has no Qt code.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from raycrafter.core.design_request import EXPAND
 from raycrafter.core.expander_measures import adjusted_gap, expander_as_built
@@ -78,6 +78,8 @@ def builds_of_designs(
 
     ``tell`` is told the number of the design before each.
     """
+    # On one flat plane, as the spots that chose these designs are judged (#646)
+    designs = [replace(state, ignore_field_curvature=False) for state in designs]
     try:
         if not in_any_case and not any(
             _is_near_the_limit(state, request, stop) for state in designs[:FIRST_LOOK]

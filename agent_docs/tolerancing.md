@@ -1,9 +1,9 @@
 # tolerancing: holder specs and Monte Carlo from a design
 
 ## Scope
-`c.tolerancing` `c.tolerance_analyses` `c.tolerance_terms` `c.tolerance_coverage` `c.mirror_errors` `c.tolerance_advice`; the tolerance set itself (`c.tolerance_set`) is bench.md.
+`c.tolerancing` `c.tolerance_analyses` `c.tolerance_terms` `c.tolerance_coverage` `c.mirror_errors` `c.tolerance_advice` `c.tolerance_adjustments`; the tolerance set itself (`c.tolerance_set`) is bench.md.
 Tests: unit `test_tolerancing` (+ `tests/scan_lenses.py`, #252's scan lenses D and original) `test_tolerance_analyses`
-`test_mirror_errors` (against a folded trace of its own) `test_tolerance_coverage`;
+`test_mirror_errors` (against a folded trace of its own) `test_tolerance_coverage` `test_tolerance_adjustments`;
 integration `test_tolerance_run` (Monte Carlo, report).
 
 ## Map
@@ -15,7 +15,7 @@ integration `test_tolerance_run` (Monte Carlo, report).
   wavefront variance at their common focus, within +-`GAP_SEARCH_SPAN_MM` and
   `MIN_COMPENSATOR_GAP_MM` above touching; put at an end of that range: `BuildResult.gaps_at_limit`), then the IP refocused on the build's own focus
   (waves from `judged_waves`: RMS and refocus over quadrature points, a cut pupil's found once per build, #530)
-  (`_best_common_focus`: minimax of the Marechal estimate over the fields, from each wave's
+  (`own_focus.best_common_focus_mm`: minimax of the Marechal estimate over the fields, from each wave's
   exact variance parabola in defocus), then the PSF-peak Strehl ratio of each field, summed over the same points
   where the wavefront is not too steep (`strehl(over_quadrature=True)`, evaluation #275)
   (`STREHL_PUPIL_SAMPLES`, refined at `FINE_PUPIL_SAMPLES` where steep) and the focal surface
@@ -50,10 +50,22 @@ integration `test_tolerance_run` (Monte Carlo, report).
   quality of a build (Monte Carlo p10/p50, else estimated from the sensitivities), each
   error's `HolderAdvice` status (`MUST` limit < tolerance, `CARE` within `CARE_FACTOR`,
   `RELAXED`), `ShimAdvice` (gap change covering 90/95 % of builds; `helps` False: the shims win under
-  `AUTO_PICK_GAIN` over refocus alone, all of them together, so the report says they need not be
+  `WORTH_STREHL` over refocus alone, or no more than chance (paired bootstrap, `_is_beyond_chance`, #641), all of them together, so the report says they need not be
   adjustable; `runs_to_limit`: over `MOST_AT_LIMIT` of builds end at the range's end, so no range is given), focal tilt and edge
   defocus, image shift, refocus travel. `result_and_advice` = every number for Bench/MCP.
 
+- `c.tolerance_adjustments` (#642): `plan_adjustments(OS, grid, progress)` -> `AdjustmentPlan` | None: greedy, on `c.build_model`'s
+  builds: a mirror's tip+tilt, its turn, a lens's centring, a gap; Strehl ratios traced (`TRACED_BUILDS` at each step), model only
+  chooses. None: separate EP, return pass, `sets_object`. Run last in `run_tolerance_analysis`, if builds lose `WORTH_STREHL`
+  (`is_worth_asking`) -> `ToleranceResult.adjustments`; card `r.tolerance_adjustable`. The searches' `c.adjustments` is separate (no mirror angles).
+- Coarse and fine alignment (#642): `ToleranceSet.mirror_coarse_tilt_deg` / `mirror_fine_tilt_deg` (10', 3'; angles of every mirror
+  without its own; `tilt_deg` is lenses' only), `has_fine_alignment` -> `ErrorTerm.fine_tolerance`; `fine_terms_of` + same seed ->
+  `ToleranceResult.fine_alignment`, if those angles cost `WORTH_STREHL` summed. All else is coarse. `ToleranceResult.is_complete`: both done.
+- Field curvature and tilt counted or not (#646): `FieldGrid.own_focus` (`field_grid` sets it from `c.own_focus`), then each point is
+  judged at its own focus (`_at_own_foci`), a shim set for it; the IP still goes to the best common plane (travel, tilt, flatness).
+  Each build also has the other way: `BuildResult.other_way_strehl` (`evaluate_build(with_other_way=True)`) ->
+  `MonteCarloResult.other_way_strehl` -> `ToleranceAdvice.other_way_*`, `ignores_field_curvature`. `c.build_model`: `focus_groups` (lights
+  that share a focus), at the smallest RMS, so a poor image is a little too low.
 - `c.tolerance_coverage` (#614): `checked_parts` -> `CheckedPart` for the source and **every** element: errors
   tried, kinds not tried and why, `is_unchecked_optic` (a lens, mirror or cube taken as perfect: the report
   warns). In `ToleranceResult.checked_parts` / `to_dict`. A new element kind needs its `part_kind` and `_reason`.

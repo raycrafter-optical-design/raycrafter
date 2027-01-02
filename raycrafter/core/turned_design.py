@@ -16,7 +16,7 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from raycrafter.core import light_guide
+from raycrafter.core import light_guide, sealed_parts
 from raycrafter.core.adjustments import (
     GAP,
     ORDINALS,
@@ -70,6 +70,12 @@ def collimating(
     first_mm = max(FIRST_LENS_MM, distance_mm + 10.0)
     state.elements = mirrored(focusing.elements, first_mm)
     state.tolerances = copy.deepcopy(focusing.tolerances)
+    # The user's own lenses may hold a part in one housing (``own_design``). They were turned round to
+    # focus, so here it stands as its inputs say
+    state.instruments = copy.deepcopy(focusing.instruments)
+    state.assembly_names = dict(focusing.assembly_names)
+    state.next_assembly_id = focusing.next_assembly_id
+    sealed_parts.lock_inside(state)
     state.source_gap_locked = False
     state.source_z = first_mm - distance_mm
     state.image_z = float(state.elements[-1].back_z) + PLANE_BEHIND_MM
@@ -159,4 +165,4 @@ def advice_for_collimator(
         stop=stop,
         source_per_focus=(request.focal_length_mm / image_mm) ** 2,
     )
-    return adjustments_turned(advice, len(focusing.elements))
+    return adjustments_turned(advice, len(sealed_parts.parts(focusing)))

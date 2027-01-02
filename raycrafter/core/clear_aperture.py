@@ -126,16 +126,20 @@ def _stated_of_cube(lens: PlacedLens) -> tuple[float, ...] | None:
     return None if part is None or part.cube is None else part.cube.clear_mm
 
 
-def lenses_lit_outside(state: OpticalState, optic: Optic) -> list[int]:
+def lenses_lit_outside(
+    state: OpticalState, optic: Optic, ignored_rays: np.ndarray | None = None
+) -> list[int]:
     """The lenses (element indices) that some ray of the latest trace of ``optic`` meets outside
     the stated clear aperture. Cheap: it is asked at every redraw. A ray counts wherever it was
-    blocked, as few rays are traced and one may stand for others that are not."""
+    blocked, as few rays are traced and one may stand for others that are not. Those at the
+    indices ``ignored_rays`` are left out."""
+    ignored = np.empty(0, int) if ignored_rays is None else ignored_rays
     return [
         index
         for index, element in enumerate(state.elements)
         if isinstance(element, PlacedLens)
         and (stated_mm := stated_clear_mm(element)) is not None
-        and _outside(state, optic, index, stated_mm).any()
+        and np.delete(_outside(state, optic, index, stated_mm), ignored).any()
     ]
 
 

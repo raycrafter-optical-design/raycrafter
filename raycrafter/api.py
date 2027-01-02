@@ -139,6 +139,7 @@ from raycrafter.polarisation_methods import PolarisationMethods
 from raycrafter.polarisation_part_methods import PolarisationPartMethods
 from raycrafter.polychromatic_methods import PolychromaticMethods
 from raycrafter.report import build_report_html, figures
+from raycrafter.report.html_report import report_title
 from raycrafter.return_pass_methods import ReturnPassMethods
 from raycrafter.scan_lens_methods import ScanLensMethods
 from raycrafter.scan_relay_methods import ScanRelayMethods
@@ -200,7 +201,8 @@ class ElementInfo:
         paraxial lens; None for an imported lens that is not in the catalogue. Of a curved
         mirror, ``radius_mm / 2`` (of an off-axis parabola, its reflected focal length).
     flipped : bool
-        True if the lens is turned round relative to the catalogue.
+        True if the lens is turned round relative to the catalogue. For a datasheet objective:
+        its light goes to a sample behind it, and does not come from one in front (#648).
     assembly : int or None
         Elements that share a number form an assembly (such as a Plossl pair), which moves
         and flips as one.
@@ -942,7 +944,8 @@ class Bench(
         Paraxial lenses (the same both ways) and lenses in an assembly are left as they are
         (see ``flip_assembly``). A black box turned round faces the light with its output side
         (a Cousa objective collecting from a sample): rays are traced backwards through the
-        fitted surrogate. Raises ValueError if the turned lens would overlap a neighbour.
+        fitted surrogate. A datasheet objective turned round sends light to a sample behind it, and
+        turned again collects it from one in front. Raises ValueError if the turned lens would overlap a neighbour.
 
         Example
         -------
@@ -1088,7 +1091,12 @@ class Bench(
         model = OpticalModel(catalog=self._catalog, empty=True)
         model.state = self._state()
         report_path = Path(file_path).expanduser().resolve()
-        title = "" if self.project_path is None else self.project_path.stem
+        designs = self.designs
+        title = report_title(
+            "" if self.project_path is None else self.project_path.stem,
+            next((design.name for design in designs if design.is_current), None),
+            len(designs),
+        )
         report_path.write_text(build_report_html(model, title), encoding="utf-8")
         if open_in_browser:
             webbrowser.open(report_path.as_uri())

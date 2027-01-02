@@ -26,6 +26,7 @@ It has no Qt code.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -50,13 +51,16 @@ from raycrafter.core.beam_profile import (
     share,
     weighted_mean,
 )
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.fields import chief_ray_angle_deg, source_to_lens_mm, swung_to_angle
+from raycrafter.core.focal_bow import FocalSheet, focal_sheet
 from raycrafter.core.image_surface import (
     image_shape,
 )
 from raycrafter.core.light_guide import light_guide_reason
 from raycrafter.core.media import image_index
 from raycrafter.core.optic_builder import build_optic
+from raycrafter.core.own_focus import OTHER_SIDE, asks_for_sheet, ignores_field_curvature
 from raycrafter.core.plate_tilt import first_vertex_local_z
 from raycrafter.core.ray_launch import (
     join_rays,
@@ -70,15 +74,19 @@ from raycrafter.core.spots import (
     SpotResult,
     drawn_rays_launched,
     refit_sparse_spots,
+    rms_through_focus,
     single_airy_radius,
     spot_from_rays,
 )
-from raycrafter.core.state import AnyField, BeamField, OpticalState
+from raycrafter.core.state import AnyElement, AnyField, BeamField, OpticalState, PlacedLens
+from raycrafter.core.stop import stop_z_mm
 
 # The largest angle swept when none is asked for and every field is on the axis (degrees).
 DEFAULT_MAX_ANGLE_DEG = 10.0
 FOOTPRINT_POINTS = 11  # angles from -max to +max; odd, so that one is on the axis
 FOOTPRINT_GRID_POINTS = 11  # x and y angles of the two-dimensional scan; odd likewise
+# Planes tried for the one at which the largest of several spots is smallest
+COMMON_FOCUS_PLACES = 401
 RMS_VS_FIELD_POINTS = 21  # angles from 0 to max
 MAX_SWEEP_POINTS = 201
 PARALLEL_SPOT_REASON = "No spot to judge: the light leaves parallel, so see its wavefront error"
@@ -192,8 +200,11 @@ class RmsVsFieldResult:
     unavailable_reason: str = ""
     airy_note: str = ""  # see ``beam_profile.airy_note``
     angle_label: str = scanners.FIELD_ANGLE_LABEL  # the angle axis (``sweep_angle_label``)
+    scan_line: str = ""  # which line of a scan it follows (``field_names.scan_line``)
     # The share of the launched rays that arrive: below 1 where ``vignetted``
     through: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    # Where field curvature and tilt are not counted: the sheet the foci lie on (#646); else None
+    sheet: FocalSheet | None = None
 
 
 @dataclass
@@ -256,6 +267,8 @@ class BackApertureResult:
     launched_share: np.ndarray = field(default_factory=lambda: np.empty(0))
     # The name of ``mirror_share``'s curve: off the mirror, or off two or more scanners.
     mirror_name: str = "off the mirror"
+    # Which line of a scan the sweep follows (``field_names.scan_line``)
+    scan_line: str = ""
 
     @property
     def share_of_launched(self) -> np.ndarray:
@@ -575,6 +588,7 @@ def compute_rms_vs_field(
         unavailable_reason=reason,
         airy_note=airy_note(state),
         angle_label=scanners.sweep_angle_label(state),
+        scan_line=scan_line(state, state.selected_field_index),
     )
     if reason:
         return result
@@ -584,7 +598,7 @@ def compute_rms_vs_field(
         for wavelength in wavelengths
         for angle in angles
     ]
-    parallel = _leave_parallel(state, swept[:: angles.size])
+    parallel, has_image = _leave_parallel(state, swept[:: angles.size])
     if all(parallel):
         empty = np.empty((0, 0))
         return replace(
@@ -598,6 +612,33 @@ def compute_rms_vs_field(
         )
     spots, _chief_points, unaimable = _trace_spots(state, build_optic(state), swept)
     result.rms_radius[:] = np.reshape([spot.rms_radius for spot in spots], shape)
+    at_own_foci = ignores_field_curvature(state) and has_image
+    if has_image and asks_for_sheet(state):
+        shifts_mm = np.full(angles.size, np.nan)
+        # One that leaves parallel has no focus to share
+        rows_with_focus = [row for row in range(len(wavelengths)) if not parallel[row]]
+        for column in range(angles.size):  # its wavelengths share a focus
+            rows = rows_with_focus
+            those = [spots[row * angles.size + column] for row in rows]
+            shifts_mm[column], radii = smallest_common_spot(those)
+            if at_own_foci:
+                result.rms_radius[rows, column] = radii
+        others = [  # a tilted focal plane is as far off on the other side, the other way
+            replace(
+                swung_to_angle(state, state.selected_field, share * max_angle),
+                wavelength_nm=wavelengths[row],
+            )
+            for share in OTHER_SIDE
+            for row in rows_with_focus
+        ]
+        other_spots, _points, _unaimable = _trace_spots(state, build_optic(state), others)
+        count = len(rows_with_focus)
+        more_mm = [
+            smallest_common_spot(other_spots[start : start + count])[0]
+            for start in range(0, len(others), count)
+        ]
+        shifts_mm = np.concatenate([shifts_mm, more_mm])
+        result.sheet = focal_sheet(state, shifts_mm, is_counted=not at_own_foci)
     result.through = np.reshape(
         [
             spot.pattern_rays_through / drawn_rays_launched(state, light)
@@ -615,13 +656,42 @@ def compute_rms_vs_field(
     return result
 
 
-def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> list[bool]:
+def smallest_common_spot(spots: Sequence[SpotResult]) -> tuple[float, np.ndarray]:
+    """How far to move one image plane (mm) so that the largest RMS radius of several spots is
+    smallest, and their radii there (mm); NaN for a spot with no light, and for the move if none
+    has any. For a flat image; for a curved one it is as near as its slopes are those of the axis."""
+    lit = [spot for spot in spots if spot.has_light and spot.numerical_aperture > 0.0]
+    if not lit:
+        return float("nan"), np.array([spot.rms_radius for spot in spots])
+    # The square of the radius is a parabola of the move: three places give it exactly.
+    step = max(spot.depth_of_focus_mm for spot in lit)
+    squares = [rms_through_focus(spot, [-step, 0.0, step]) ** 2 for spot in lit]
+    best = []
+    for before, here, behind in squares:
+        bend = before - 2.0 * here + behind
+        best.append(0.5 * step * (before - behind) / bend if bend > 0.0 else 0.0)
+    shifts = np.linspace(min(best), max(best), COMMON_FOCUS_PLACES if len(lit) > 1 else 1)
+    largest = np.max([rms_through_focus(spot, shifts) for spot in lit], axis=0)
+    shift = float(shifts[int(np.argmin(largest))])
+    return shift, np.array([float(rms_through_focus(spot, [shift])[0]) for spot in spots])
+
+
+def _leave_parallel(state: OpticalState, lights: list[AnyField]) -> tuple[list[bool], bool]:
     """For each light, whether it leaves the design parallel and makes no image, as the PSF judges
-    it: its size on the image plane is then the beam's, and its cone gives no Airy radius."""
+    it: its size on the image plane is then the beam's, and its cone gives no Airy radius. And whether
+    any makes an image on the plane: far from any focus there is none to judge each spot at."""
     from raycrafter.core import wavefront  # it imports this module
 
     waves = wavefront.trace_wavefronts(state, lights, wavefront.SWEEP_PUPIL_SAMPLES)
-    return [wavefront.leaves_parallel(wave) for wave in waves]
+    return [wavefront.leaves_parallel(wave) for wave in waves], any(
+        wave.has_image for wave in waves if not wave.unavailable_reason
+    )
+
+
+def is_objective_to_sample(element: AnyElement | None) -> bool:
+    """True for a datasheet objective that sends the light to the sample: its back aperture is in
+    front of its surface."""
+    return isinstance(element, PlacedLens) and element.is_objective_to_sample
 
 
 def trace_to_surface(
@@ -636,7 +706,8 @@ def trace_to_surface(
     lights that could not fill the stop.
 
     The surface is number ``surface_number`` of the element (counted from its front, 0 the
-    front), or the image surface if ``element_index`` is None, whose clear opening is the
+    front; of an objective that sends the light to the sample its back aperture), or the image surface if
+    ``element_index`` is None, whose clear opening is the
     image's (none if unset). ``area_rays`` rays of each light are spread over its pupil's area
     and ``rim_rays`` round its rim (none for 0: ``PlaneFootprint.rim_x`` is then empty).
 
@@ -676,11 +747,13 @@ def trace_to_surface(
         rectangle_half_sides_mm = clear_rectangle_half_sides_mm(element)
     previous = surface - 1  # 0: the object surface, where the rays start
     arrives = records["intensity"][previous] > 0
-    if element is None or element.surface_count:  # where the rays meet the surface
+    at_pupil = is_objective_to_sample(element)
+    if element is None or (element.surface_count and not at_pupil):  # where the rays meet it
         x, y = records["x"][surface], records["y"][surface]
-    else:  # an open aperture has no surface: carry the rays straight on to it
+    else:  # an open aperture has no surface, and an objective's back aperture is in front of its
+        # own: carry the rays straight to it
         first_surface_local_z = first_vertex_local_z(state, optic)
-        plane_z = first_surface_local_z + (element.z - state.first_surface_z())
+        plane_z = first_surface_local_z + (stop_z_mm(element) - state.first_surface_z())
         distance = plane_z - records["z"][previous]
         x, y = (
             records[name][previous]
@@ -789,6 +862,7 @@ def compute_back_aperture(
             mirror_share=mirror_share,
             launched_share=launched_share,
             mirror_name=mirror_name,
+            scan_line=scan_line(state, state.selected_field_index),
             element_index=None,
             element_name="",
             z_mm=float("nan"),
@@ -809,9 +883,10 @@ def compute_back_aperture(
         mirror_share=mirror_share,
         launched_share=launched_share,
         mirror_name=mirror_name,
+        scan_line=scan_line(state, state.selected_field_index),
         element_index=element_index,
         element_name=element.name,
-        z_mm=element.z,
+        z_mm=stop_z_mm(element) if is_objective_to_sample(element) else element.z,
         radius_mm=clear_radius_mm(element),
         rectangle_half_sides_mm=clear_rectangle_half_sides_mm(element),
         field_footprints=footprints[:field_count],

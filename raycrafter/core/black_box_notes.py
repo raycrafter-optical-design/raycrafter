@@ -30,8 +30,8 @@ from raycrafter.core.black_box import DOMAIN_SLACK, is_black_box
 from raycrafter.core.field_launch import (
     pupil_points,
 )
+from raycrafter.core.field_names import field_name
 from raycrafter.core.optic_builder import build_optic
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.ray_launch import (
     launch_rays,
     trace_rays,

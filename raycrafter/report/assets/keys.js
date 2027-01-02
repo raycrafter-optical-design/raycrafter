@@ -7,17 +7,25 @@
     || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
   // ---- j / k between sections -------------------------------------------------------------
-  const ANCHOR = 96;  // where a section lands below the bar (report.css: scroll-margin-top)
+  // The bar of names is as high as its rows (it wraps, and holds the fields or the grid of scan
+  // points): report.css keeps that much clear above a section jumped to (scroll-margin-top).
+  const bar = document.querySelector('nav.sections');
+  const measureBar = () => {
+    if (bar) document.documentElement.style.setProperty('--bar-height', bar.offsetHeight + 'px');
+  };
+  measureBar();
+  if (bar) new ResizeObserver(measureBar).observe(bar);
+  const anchor = () => (bar ? bar.offsetHeight : 82) + 14;  // where a section lands
   const parts = () => [...document.querySelectorAll('.part')];
   function stepSection(by) {
     const list = parts();
     if (!list.length) return;
     const tops = list.map(part => part.getBoundingClientRect().top);
     let current = -1;  // the section being read: the last one whose top has passed the bar
-    tops.forEach((top, i) => { if (top <= ANCHOR + 24) current = i; });
+    tops.forEach((top, i) => { if (top <= anchor() + 24) current = i; });
     let target;
     if (by > 0) target = list[Math.min(current + 1, list.length - 1)];
-    else if (current >= 0 && tops[current] < ANCHOR - 8) target = list[current];  // back to its start
+    else if (current >= 0 && tops[current] < anchor() - 8) target = list[current];  // back to its start
     else target = list[Math.max(current - 1, 0)];
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }

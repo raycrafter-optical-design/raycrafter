@@ -49,9 +49,9 @@ from raycrafter import palette
 from raycrafter.core import cage_cubes, fold_path, off_axis_parabola
 from raycrafter.core.analysis import trace_ray_bundles
 from raycrafter.core.field_colours import field_colours
+from raycrafter.core.field_names import field_name
 from raycrafter.core.fold_mirrors import face_axes, face_sag_mm
 from raycrafter.core.plate_tilt import rotation_xy
-from raycrafter.core.plot_geometry import field_name
 from raycrafter.core.prescription import LensSurface, glass_elements
 from raycrafter.core.return_pass import return_of
 from raycrafter.core.scene import MIRROR_THICKNESS_MM, ray_lines, rays_in_space

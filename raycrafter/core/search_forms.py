@@ -26,6 +26,7 @@ from raycrafter.core.collection_scene import (
 )
 from raycrafter.core.detector import changed_detector
 from raycrafter.core.detector_parts import detector_parts, own_plain
+from raycrafter.core.focal_bow import LARGE_BOW_UM, OBJECTIVE_MM
 from raycrafter.core.scan_lens_request import MOST_LENSES as MOST_SCAN_LENSES
 from raycrafter.core.scan_lens_request import ScanLensRequest
 from raycrafter.core.scanner_parts import part_beam_fill
@@ -67,6 +68,7 @@ from raycrafter.core.search_objective import (
     unconfirmed_words,
 )
 from raycrafter.core.search_pupil import EVEN, GAUSSIAN
+from raycrafter.core.search_scanners import angle_within_reach, scanner_row
 from raycrafter.core.search_sketch import (
     MIRROR,
     REAR_FOCAL_PLANE,
@@ -282,6 +284,101 @@ def coating_row() -> Row:
         ),
         hint="any takes longer to search, and loses more light",
     )
+
+
+# Whether the field has to be flat (#646)
+USED_FOR, FOR_CAMERA, FOR_SCANNING = "used_for", "camera", "scanning"
+FOCAL_PLANE, FLAT_FIELD = "focal_plane", "flat_field"
+LARGEST_BOW = "largest_bow"
+
+
+def focal_plane_row(shown: Callable[[Values], bool] | None = None) -> Row:
+    """Whether field curvature and tilt of the focal plane count as blur (``core.own_focus``, #646)."""
+    return Row(
+        FOCAL_PLANE,
+        "Focal plane",
+        (
+            Box(
+                FLAT_FIELD,
+                JOINED,
+                False,
+                choices=((False, "may be curved or tilted"), (True, "must be flat")),
+                tip="Whether the whole scan has to be sharp on one flat plane",
+                before=lambda _values: True,  # so were they all judged
+            ),
+        ),
+        shown=shown,
+        words_below=True,
+    )
+
+
+def bow_row() -> Row:
+    """The most that the focal plane may be curved where that does not count as blur."""
+    return Row(
+        LARGEST_BOW,
+        "Largest bow",
+        (
+            number(
+                "bow_um",
+                LARGE_BOW_UM,
+                " \u00b5m",
+                (0.5, 1000.0),
+                1,
+                tip=f"With an objective of {OBJECTIVE_MM:g} mm where yours is not known",
+            ),
+        ),
+        "of the focal plane, in the sample",
+        switch=False,
+        held=AT_MOST,
+        shown=lambda values: not must_be_flat(values),
+    )
+
+
+def largest_bow_of(values: Values) -> float | None:
+    """The limit of ``bow_row``, None where there is none."""
+    if must_be_flat(values) or not values.get(LARGEST_BOW, False):
+        return None
+    return values["bow_um"]
+
+
+def starting_with(form: SearchForm, key: str, start: object) -> SearchForm:
+    """The form with one of its boxes starting at another value."""
+
+    def changed(rows: tuple[Row, ...]) -> tuple[Row, ...]:
+        return tuple(
+            replace(
+                row,
+                boxes=tuple(
+                    replace(box, start=start) if box.key == key else box for box in row.boxes
+                ),
+            )
+            for row in rows
+        )
+
+    return replace(form, rows=changed(form.rows), more=changed(form.more))
+
+
+def must_be_flat(values: Values) -> bool:
+    """Whether the whole field has to be sharp on one flat plane; on a camera it has."""
+    if values.get(USED_FOR, FOR_SCANNING) == FOR_CAMERA:
+        return True
+    return bool(values.get(FLAT_FIELD, True))
+
+
+def focal_plane_words(values: Values) -> str:
+    """What the choice of ``focal_plane_row`` means."""
+    if must_be_flat(values):
+        return "For thin or flat samples: field curvature counts as blur."
+    return "For thick tissue: every point is judged in its own focus, and the bow is said beside."
+
+
+def flat_words(values: Values) -> str:
+    """How the search judged, for what was asked in one line."""
+    if must_be_flat(values):
+        return ", flat focal plane"
+    largest_um = largest_bow_of(values)
+    most = "" if largest_um is None else f" by {largest_um:g} \u00b5m"
+    return f", focal plane may be curved{most}"
 
 
 def within_box(key: str, start_percent: float) -> Box:
@@ -587,6 +684,7 @@ def tube_lens_form() -> SearchForm:
             "beam": back_aperture_words(values),
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
+            FOCAL_PLANE: focal_plane_words(values),
             "lenses": lens_number_words(
                 values, 3, "", "A third lens is often worthwhile.", _tube_minutes
             ),
@@ -662,6 +760,20 @@ def tube_lens_form() -> SearchForm:
                 ),
             ),
             colours_row(VISIBLE_NM, TOGETHER),
+            Row(
+                USED_FOR,
+                "Used for",
+                (
+                    Box(
+                        USED_FOR,
+                        JOINED,
+                        FOR_CAMERA,
+                        choices=((FOR_CAMERA, "a camera"), (FOR_SCANNING, "scanning")),
+                        tip="A camera needs a flat image; a scanned image of thick tissue does not",
+                    ),
+                ),
+            ),
+            focal_plane_row(lambda values: values.get(USED_FOR) == FOR_SCANNING),
             lenses_row(3, 3),
         ),
         more=(
@@ -683,6 +795,7 @@ def tube_lens_form() -> SearchForm:
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, back aperture {values['beam_mm']:g} mm, "
             f"{asked_words(values)}, {in_words(values)}"
+            f"{flat_words(values) if values.get(USED_FOR) == FOR_SCANNING else ''}"
         ),
         outlook=lambda values: [
             (
@@ -698,24 +811,6 @@ def tube_lens_form() -> SearchForm:
         folded=shared_words,
         hints=hints,
         problem=problem,
-    )
-
-
-def scanner_row() -> Row:
-    """The scanning mirror."""
-    return Row(
-        "scanner",
-        "Scanner",
-        (
-            Box(
-                "scanner",
-                CHOICE,
-                "CRS 8 kHz",
-                choices=(("CRS 8 kHz", "CRS 8 kHz"), ("", "another")),
-                tip="The scanning mirror",
-            ),
-        ),
-        "its mirror sets the largest beam diameter",
     )
 
 
@@ -736,7 +831,7 @@ def scan_lens_form() -> SearchForm:
             ),
             values["focal_mm"],
             "scanner",
-            "flat image",
+            "flat image" if must_be_flat(values) else "image",
             MIRROR,
             to_lens_words=f"{AT_LEAST} {to_lens_mm:g} mm",
         )
@@ -755,7 +850,8 @@ def scan_lens_form() -> SearchForm:
             _scan_minutes,
         )
         angle = f"scans a line {image_mm:.1f} mm long"
-        return {**shared_hints(values), "angle": angle, "lenses": lenses}
+        plane = focal_plane_words(values)
+        return {**shared_hints(values), "angle": angle, "lenses": lenses, FOCAL_PLANE: plane}
 
     def problem(values: Values) -> tuple[str, str]:
         if values["longest"] < 0.5 * values["focal_mm"]:
@@ -765,9 +861,9 @@ def scan_lens_form() -> SearchForm:
     return SearchForm(
         SCAN_LENS,
         "Scan lens",
-        "Turns the angles of a scanning mirror into places on a flat image.",
+        "Turns the angles of a scanning mirror into places on an image.",
         rows=(
-            scanner_row(),
+            scanner_row(4.0),
             Row(
                 "beam",
                 BEAM_DIAMETER,
@@ -778,7 +874,12 @@ def scan_lens_form() -> SearchForm:
             Row(
                 "angle",
                 "Scan angle",
-                (number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1, sign=EITHER_SIDE),),
+                (
+                    replace(
+                        number("angle_deg", 13.0, "\u00b0", (0.5, 40.0), 1, sign=EITHER_SIDE),
+                        follows=angle_within_reach(13.0),
+                    ),
+                ),
                 held=UP_TO,
             ),
             Row(
@@ -795,12 +896,14 @@ def scan_lens_form() -> SearchForm:
                 held=AT_LEAST,
             ),
             colours_row(LASER_NM),
+            focal_plane_row(),
             lenses_row(MOST_SCAN_LENSES, 3, fewest=2),
         ),
         more=(
             makers_row(),
             coating_row(),
             longest_row(120.0, "from the first glass to the image"),
+            bow_row(),
             space_row((BEFORE, BETWEEN, BEHIND), 25.0),
             pulse_row(),
             *limit_rows(FROM_SCANNER),
@@ -809,7 +912,7 @@ def scan_lens_form() -> SearchForm:
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm "
             f"({profile_words(values)}), "
-            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
+            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}{flat_words(values)}"
         ),
         outlook=lambda values: [
             (

@@ -8,19 +8,23 @@ from scipy.special import jv
 
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import two_photon, two_photon_light
+from raycrafter.core import focusing, two_photon, two_photon_light
+from raycrafter.core.examples import EXAMPLES
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.placement import make_paraxial_lens
 from raycrafter.core.polarisation import set_source
 from raycrafter.core.project_file import load_project
 from raycrafter.core.state import BeamField, BeamProfile, OpticalState
 from raycrafter.core.two_photon import (
+    TwoPhotonSpot,
     compute_two_photon_scan,
     compute_two_photon_spot,
+    fill_text,
     light_text,
     missing_text,
 )
 from raycrafter.core.wavefront_results import compute_psf
+from raycrafter.core.windows import is_window
 from raycrafter.lenscatalog import thorlabs
 from raycrafter.lenscatalog.vendors import load_catalog
 
@@ -348,7 +352,8 @@ def test_the_panel_says_that_the_models_correction_collar_is_fixed():
     thick = compute_two_photon_spot(cousa_over(0.5, 0.35).state)
     bare = compute_two_photon_spot(load_project(COUSA_BENCH))
 
-    assert "collar fixed for 0.17 mm" in right.included and right.notes == []
+    assert "corrected for 0.17 mm of cover glass and 0.35 mm of water" in right.included
+    assert right.notes == []
     assert "you would turn the collar" in thick.notes[0]
     assert thick.width_um[2] > 1.1 * right.width_um[2]
     assert "collar" not in bare.included
@@ -444,3 +449,132 @@ def test_a_scan_does_not_go_on_with_an_ideal_lens_where_no_objective_takes_the_b
     assert seen.tolist() == sorted(seen, reverse=True) and seen[0] and not seen[-1]
     assert (np.abs(np.diff(np.log(result.width_um[2, seen]))) < 0.7).all()
     assert "objective of this focal length does not take" in two_photon.missing_text(result)
+
+
+def avocado_over(water_mm: float, diameter_mm: float) -> OpticalModel:
+    """The Avocado over 0.17 mm of cover glass and water, its light in focus there."""
+    model = OpticalModel(empty=True)
+    model.add_lens("Pacific Optica Avocado", "Whitebox")
+    tools = DesignTools(model)
+    tools.add_window(
+        front_z_mm=model.state.last_back_z() + 9.7, thickness_mm=0.17, diameter_mm=25.4
+    )
+    tools.set_gap_medium(1, "WATER")
+    tools.set_field(0, diameter_mm=diameter_mm, wavelength_nm=920.0)
+    tools.set_gap(1, water_mm)
+    tools.lock_gap(1)
+    tools.autofocus()
+    return model
+
+
+def test_it_says_how_full_the_objective_is():
+    """Its opening is 20 mm across. A beam 16 mm wide gave 6.9 um along the light, for 4.3 filled, and
+    nothing said why."""
+    narrow = compute_two_photon_spot(avocado_over(0.30, 16.0).state)
+    full = compute_two_photon_spot(avocado_over(0.30, 20.0).state)
+    wide = compute_two_photon_spot(avocado_over(0.30, 24.0).state)
+
+    assert fill_text(narrow).startswith("Beam fills 79 % of NA 0.6: underfilled")
+    assert fill_text(full) == "Beam fills the objective; almost no light is clipped"
+    assert "Beam fills the objective; " in fill_text(wide) and "is clipped" in fill_text(wide)
+    assert wide.light_through < 0.9
+    assert fill_text(TwoPhotonSpot(0, 920.0)) == ""
+
+
+def test_focus_moves_the_glass_and_keeps_the_water_where_its_gap_is_locked():
+    model = avocado_over(0.30, 20.0)
+    glass = model.state.elements[1]
+
+    assert model.state.image_z - glass.back_z == pytest.approx(0.30)
+    assert focusing.focus_z(model.state) == pytest.approx(model.state.image_z, abs=1e-4)
+    assert glass.z - model.state.elements[0].back_z == pytest.approx(9.69, abs=0.02)
+    spot = compute_two_photon_spot(model.state)
+    assert spot.peak_share > 0.95 and spot.notes == []
+
+
+@pytest.mark.parametrize("start_mm", [1.0, 7.7, 9.0, 11.0, 30.0])
+def test_focus_finds_the_sample_from_far_away(start_mm):
+    """From 2 mm too near it said that the light comes to no focus, and moved nothing."""
+    model = avocado_over(0.30, 20.0)
+    model.set_gap(0, start_mm)
+    model.autofocus()
+    gap, water = model.air_gaps()
+
+    assert gap.width_mm == pytest.approx(9.69, abs=0.02) and water.width_mm == pytest.approx(0.30)
+
+
+@pytest.mark.parametrize("criterion", ["spot", "wavefront"])
+@pytest.mark.parametrize(("glass_mm", "water_mm"), [(1.0, 1.0), (0.17, 0.3)])
+def test_focus_finds_a_sample_in_water_at_a_high_na(glass_mm, water_mm, criterion):
+    """Each step overshot by nearly half, so that twelve were too few."""
+    model = OpticalModel(empty=True)
+    model.add_lens("ACL12708U-A")
+    tools = DesignTools(model)
+    tools.set_field(0, diameter_mm=11.0)
+    tools.add_window(
+        front_z_mm=model.state.last_back_z() + 3.0, thickness_mm=glass_mm, diameter_mm=25.4
+    )
+    tools.set_gap_medium(1, "WATER")
+    tools.set_gap(1, water_mm)
+    tools.lock_gap(1)
+    model.autofocus(criterion=criterion)
+
+    image_z = model.state.image_z
+    assert focusing.focus_z(model.state, criterion) == pytest.approx(image_z, abs=1e-4)
+    assert model.air_gaps()[1].width_mm == pytest.approx(water_mm)
+
+
+def test_focus_moves_no_sample_without_light():
+    """It moved the glass by what it shifts a focus, at every press."""
+    model = avocado_over(0.30, 20.0)
+    DesignTools(model).add_aperture(front_z_mm=model.state.elements[0].z - 5.0, diameter_mm=0.0)
+    places = [element.z for element in model.state.elements]
+    model.autofocus()
+
+    assert len(places) == 3 and [element.z for element in model.state.elements] == places
+
+
+def test_focus_moves_no_glass_the_light_meets_twice():
+    """One copy of the window moved and the other did not."""
+    model = OpticalModel(empty=True)
+    tools = DesignTools(model)
+    tools.add_window(front_z_mm=0.0, thickness_mm=1.0, diameter_mm=25.4)
+    model.add_lens("AC254-100-A")
+    tools.add_mirror(incidence_deg=0.0)
+    tools.send_light_back(2, 0)
+    tools.lock_gap(len(model.state.elements) - 1)
+    assert is_window(model.state.elements[-1])
+
+    assert focusing.sample_gap_index(model.state) is None
+
+
+def test_a_beam_cut_on_the_way_is_not_told_to_be_wider():
+    """A 14 mm iris in front sets the spot, however wide the beam."""
+    spot = TwoPhotonSpot(0, 920.0, stated_numerical_aperture=0.6, filled_share=0.69)
+    spot.light_through = 0.22
+
+    assert fill_text(spot) == "Beam fills 69 % of NA 0.6; 78 % of the light is clipped"
+
+
+@pytest.mark.parametrize("diameter_mm", [2.5, 3.5, 4.5])
+def test_a_scanned_gaussian_fills_as_much_as_an_even_beam_of_its_width(diameter_mm):
+    """It is launched out to 1.5 times its width, and filled the objective by that."""
+    model = OpticalModel(empty=True)
+    (make,) = [make for name, make in EXAMPLES.items() if "Cousa" in name]
+    model.state = make()
+    tools = DesignTools(model)
+    tools.set_field(0, diameter_mm=diameter_mm)
+    shares = []
+    for profile in ("uniform", "gaussian"):
+        tools.set_beam_profile(profile)
+        shares.append(compute_two_photon_spot(model.state).filled_share)
+
+    assert shares[1] == pytest.approx(shares[0], abs=0.03)
+
+
+def test_too_little_water_is_said_with_what_the_lens_is_corrected_for():
+    spot = compute_two_photon_spot(avocado_over(0.158, 20.0).state)
+
+    (note,) = spot.notes
+    assert "0.17 mm of cover glass and 0.30 mm of water" in note and "0.17 and 0.16 mm" in note
+    assert "turn the collar" not in note  # not known that it has one

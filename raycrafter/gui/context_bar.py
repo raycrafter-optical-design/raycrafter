@@ -208,6 +208,18 @@ class CollapsibleWidget(Protocol):
         """Collapse it, or draw it in full."""
 
 
+def _forget_old_size_hints(hidden: QWidget) -> None:
+    """Measure a hidden widget's contents afresh.
+
+    A hidden widget ignores its layout requests, so the sizes Qt has cached for it and what
+    holds it stay as they were. The bar would then keep the tool's settings behind >> because
+    of a width they no longer have (#640).
+    """
+    # Children before their parents, whose sizes are made of theirs
+    for widget in reversed([hidden, *hidden.findChildren(QWidget)]):
+        widget.updateGeometry()
+
+
 class ContextBar(QToolBar):
     """The tool's settings on the left, the document name on the right.
 
@@ -621,6 +633,8 @@ class ContextBar(QToolBar):
             if widget is None or not action.isVisible():
                 continue
             if widget is self.pages:  # as wide as the page showing
+                if widget.isHidden():  # behind >>
+                    _forget_old_size_hints(widget)
                 widget = self.pages.currentWidget()
                 assert widget is not None
             widget.ensurePolished()

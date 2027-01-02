@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.adjustments import AdjustmentAdvice, relay_advice
+from raycrafter.core.focal_bow import TOO_CURVED, is_over, parallel_at_sample_um
 from raycrafter.core.found_on_bench import (
     in_one_colour,
     objective_for,
@@ -93,9 +94,11 @@ from raycrafter.core.relay_to_buy import (
 )
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.scan_lens_result import poor_sentence
+from raycrafter.core.sealed_parts import elements_of_first
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
     TOGETHER_LISTED,
+    AdviceFor,
     BestSoFar,
     adjustments_share,
     advise_designs,
@@ -143,6 +146,7 @@ from raycrafter.core.tube_lens_search import (
     rms_error_waves,
     with_coated,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog.catalog import (
     LensCatalog,
 )
@@ -199,6 +203,14 @@ def _task(request: RelayRequest, lenses: SearchLenses) -> RelayTask:
             None if largest is None else gdd_of_lenses(lenses.oriented, request.pulse_wavelength_nm)
         ),
         largest_gdd_fs2=np.inf if largest is None else largest,
+        largest_bow_per_mm=(
+            np.inf
+            if request.largest_bow_um is None
+            else request.largest_bow_um
+            / parallel_at_sample_um(
+                1.0, request.objective_focal_mm, request.next_mirror is not None
+            )
+        ),
     )
 
 
@@ -315,6 +327,8 @@ def _why_not(design: RelayDesign, request: RelayRequest) -> str:
         return "two lenses come too close"
     if not 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
         return f"the beam wanders too far on {request.arrives_at}"
+    if is_over(design.bow_um_with(request.objective_focal_mm), request.largest_bow_um):
+        return TOO_CURVED
     return why_over_limits(design.space_and_pulse, request)
 
 
@@ -324,21 +338,35 @@ def _put_on_bench(designs: list[RelayDesign], request: RelayRequest) -> None:
     light = light_of(request)
     assert request.back_aperture_mm is not None
     for design in designs:
-        assert design.relay is not None
+        assert design.relay is not None and design.state is not None
+        scan_count = elements_of_first(design.state, design.scan_count)
         if light.own_focus:
             _put_on_bench_in_one_colour(design, request)
             continue
         if request.next_mirror is not None:
             part = None if request.next_mirror == PLAIN else request.next_mirror
             put_between_mirrors(
-                design, light, request.scanner, part, design.relay.lit_mm, design.scan_count
+                design,
+                light,
+                request.scanner,
+                part,
+                design.relay.lit_mm,
+                scan_count,
+                request.mirror_width_mm,
             )
             continue
         width_mm = max(request.back_aperture_mm, design.relay.lit_mm)
         design.objective = objective_for(
             width_mm, request.objective_focal_mm, design.relay.objective_angle_deg
         )
-        put_on_bench(design, light, request.scanner, design.objective, design.scan_count)
+        put_on_bench(
+            design,
+            light,
+            request.scanner,
+            design.objective,
+            scan_count,
+            request.mirror_width_mm,
+        )
 
 
 def _put_on_bench_in_one_colour(design: RelayDesign, request: RelayRequest) -> None:
@@ -510,7 +538,7 @@ def _advice_for_relay(
     return relay_advice(
         request.build_limits.with_source_moved().put_on(design.state),
         wavelengths,
-        design.scan_count - 1,
+        elements_of_first(design.state, design.scan_count) - 1,
         spacing_per_focus(design.state, design.relay.tube_focal_length_mm),
         progress=progress,
         stop=stop,
@@ -736,6 +764,7 @@ def _listed(designs: list[RelayDesign], request: RelayRequest) -> list[RelayDesi
     return kept
 
 
+@between_cores()
 def find_scan_relays(
     request: RelayRequest,
     catalog: LensCatalog | None = None,
@@ -922,7 +951,7 @@ def find_scan_relays(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: _advice_for_relay(design, request, tell, stop),
+            AdviceFor(_advice_for_relay, request),
             (request.as_built, request.adjustments),
             covered,
             part(1.0 / scale - adjust_share, adjust_share),

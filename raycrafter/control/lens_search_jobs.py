@@ -31,6 +31,7 @@ from raycrafter.core import (
 from raycrafter.core.build_fingerprint import MadeWith
 from raycrafter.core.design_fingerprint import design_fingerprint
 from raycrafter.core.named_designs import NamedDesign
+from raycrafter.core.scanners import has_scanners
 from raycrafter.core.search_curve import finer
 from raycrafter.core.search_form import SearchForm
 from raycrafter.core.search_report import (
@@ -238,6 +239,14 @@ class WorkerJudge:
         return JudgedDesign(design_from_plain(told["design"]), told["bench"], told["versions"])
 
 
+def _judged_as_then(bench: dict) -> dict:
+    """A saved bench, which a search made before there was a choice (#646) judged on a flat plane; with
+    scan mirrors it would now be judged without its field curvature by itself."""
+    return (
+        bench if "ignore_field_curvature" in bench else {**bench, "ignore_field_curvature": False}
+    )
+
+
 class WorkerSearch:
     """One kind of search (``search_report.Search``)."""
 
@@ -249,6 +258,10 @@ class WorkerSearch:
         self.kept: dict[str, list[dict]] = {}
         self.own_keys: list[str] = []  # those of them that are the user's (``add_own``)
         self.bench_then: OpticalState | None = None  # of a saved search: what it started with
+
+    def form_to_start(self) -> SearchForm:
+        """The form as it is to be shown for the first time (``Search.form_to_start``)."""
+        return self.form
 
     def start(self, values: Mapping[str, Any]) -> WorkerRun:
         """Start to search with these values of the form.
@@ -331,7 +344,12 @@ class WorkerSearch:
         """
         found = copy.copy(self)
         found.bench_then = bench
-        found.take_designs(plain["benches"], values, plain["versions"])
+        benches = {key: _judged_as_then(bench) for key, bench in plain["benches"].items()}
+        versions = {
+            key: [{**each, "state": _judged_as_then(each["state"])} for each in kept]
+            for key, kept in plain["versions"].items()
+        }
+        found.take_designs(benches, values, versions)
         found.own_keys = list(plain.get("own", ()))  # none in what was saved before #609
         for key in found.benches:  # now, rather than when one is opened
             WorkerSearch.design(found, key)
@@ -447,6 +465,20 @@ class BetterLensSearch(WorkerSearch):
         return lens_swap_adapter.swapped_bench(now, self._known(), found, self.swapped)
 
 
+class TubeSearch(WorkerSearch):
+    """The search for a tube lens, whose form starts on a lens for scanning where a mirror scans on
+    the bench, which ``now`` gives as it is by then (#646)."""
+
+    def __init__(self, now: Callable[[], OpticalState], jobs: LensSearchJobs) -> None:
+        self.now = now
+        super().__init__(tube_lens_adapter.joined_form(), jobs)
+        self._for_scanning = tube_lens_adapter.joined_form(for_scanning=True)
+
+    def form_to_start(self) -> SearchForm:
+        """The form as it is to be shown for the first time."""
+        return self._for_scanning if has_scanners(self.now()) else self.form
+
+
 class PhantomSearch(WorkerSearch):
     """The search for the lenses that bring the light of a tissue phantom to a detector, or into a
     light guide, from the objective on the bench, which ``now`` gives as it is by then."""
@@ -476,13 +508,12 @@ def joined_searches(jobs: LensSearchJobs, now: Callable[[], OpticalState]) -> li
     """Every search that can be used in the window, in the order of its first page. ``now`` gives
     the bench as it is by then."""
     joined = (
-        tube_lens_adapter.joined_form(),
         scan_lens_adapter.joined_form(),
         expander_adapter.joined_form(),
         scan_relay_adapter.joined_form(),
         scan_relay_adapter.joined_form(to_mirror=True),
     )
-    searches = [WorkerSearch(form, jobs) for form in joined]
+    searches = [TubeSearch(now, jobs), *(WorkerSearch(form, jobs) for form in joined)]
     of_guide = WorkerSearch(collection_adapter.joined_form(), jobs)
     of_phantom = [PhantomSearch(now, jobs), PhantomSearch(now, jobs, into_guide=True)]
     of_source = [

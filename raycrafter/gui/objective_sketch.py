@@ -1,6 +1,10 @@
 """The diagram of a datasheet objective in its panel (#587): a section along the axis, light
 from left to right as on the bench.
 
+For one turned round, whose light goes to the sample (#648), it is drawn mirrored: the back aperture on
+the left and the sample on the right, as on the bench. ``ObjectiveDrawing`` stays as it is for
+light from the sample; the painter is mirrored, and the texts are not.
+
 It shows the sample plane, the working distance to the objective's front, the cone the NA
 accepts in the medium, the principal sphere the cone reaches (radius n f), the collimated beam
 leaving, and the back aperture. With a field limit it shows the front aperture too, and beside
@@ -36,7 +40,6 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from raycrafter import palette
-from raycrafter.core.element_drawing import OBJECTIVE_UNSTATED_WORKING_DISTANCE
 from raycrafter.core.objective import AplanaticObjective, TracedRays
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture, cone_directions
 from raycrafter.gui.style import serif_family
@@ -79,6 +82,7 @@ WORKING_DISTANCE, FRONT_APERTURE = "working distance", "front aperture"
 PUPIL_DISTANCE, PUPIL_SIZE = "back aperture distance", "back aperture size"
 PUPIL = "back aperture"  # both of them
 FIELD_TITLE = ("light collected", "across the field")
+FIELD_TITLE_TO_SAMPLE = ("light delivered", "across the field")
 FIELD_UNIT = "mm from the axis"
 
 INK = QColor(palette.TOOL_INK)
@@ -193,8 +197,7 @@ def objective_drawing(objective: AplanaticObjective, area: QRectF) -> ObjectiveD
 
     working_distance_mm = objective.working_distance_mm
     if working_distance_mm is None:  # as the side view draws it
-        front_mm = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
-        front_x = sample_x + max(front_mm * scale, MIN_GAP_PX)
+        front_x = sample_x + max(objective.drawn_working_distance_mm * scale, MIN_GAP_PX)
     else:
         front_x = place(working_distance_mm, WORKING_DISTANCE)
 
@@ -391,16 +394,22 @@ class ObjectiveSketch(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.objective: AplanaticObjective | None = None
         self.medium = ""
+        self.to_sample = False
+        self.mirror_x: float | None = None  # what is painted now is mirrored about this x
         self.curve: FieldCurve | None = None  # with a field limit
         self.drawing: ObjectiveDrawing | None = None  # as last painted
         self.labels: list[tuple[str, QRectF]] = []  # each text last painted, and where
 
-    def show_objective(self, objective: AplanaticObjective, medium: str) -> None:
-        """Draw this objective; ``medium`` is the name of what its sample is in."""
-        if (objective, medium) == (self.objective, self.medium):
+    def show_objective(
+        self, objective: AplanaticObjective, medium: str, to_sample: bool = False
+    ) -> None:
+        """Draw this objective; ``medium`` is the name of what its sample is in, ``to_sample`` that
+        its light goes to the sample, which is then on the right."""
+        if (objective, medium, to_sample) == (self.objective, self.medium, self.to_sample):
             return
-        self.objective, self.medium = objective, medium
-        self.curve = field_curve(objective)
+        if objective != self.objective:
+            self.curve = field_curve(objective)
+        self.objective, self.medium, self.to_sample = objective, medium, to_sample
         self.update()
 
     # ------------------------------------------------------------------ painting
@@ -424,7 +433,7 @@ class ObjectiveSketch(QWidget):
         page = QRectF(self.rect()).adjusted(MARGIN_PX, MARGIN_PX, -MARGIN_PX, -MARGIN_PX)
         column = QRectF(page)
         if self.curve is not None:
-            wanted = [*FIELD_TITLE, FIELD_UNIT, _half_light_text(self.curve)]
+            wanted = [*self._field_title(), FIELD_UNIT, _half_light_text(self.curve)]
             widest = max(map(painter.fontMetrics().horizontalAdvance, wanted)) + 2
             column.setLeft(page.right() - max(FIELD_COLUMN_PX, widest))
             page.setRight(column.left() - MARGIN_PX)
@@ -439,6 +448,10 @@ class ObjectiveSketch(QWidget):
         right = max(map(painter.fontMetrics().horizontalAdvance, wanted)) + SIZE_TEXT_PX + 2
         section = page.adjusted(left, row + 6, -right, -(2 * row + 18))
         drawing = self.drawing = objective_drawing(objective, section)
+        painter.save()
+        if self.to_sample:
+            self.mirror_x = page.center().x()
+            self._mirror(painter)
         self._medium(painter, drawing)
         self._beam(painter, drawing, objective)
         self._housing(painter, drawing)
@@ -454,10 +467,28 @@ class ObjectiveSketch(QWidget):
         self._lengths_below(painter, drawing, objective, page, section, row)
         self._medium_column(painter, drawing, left_texts, page, row)
         self._pupil_size(painter, drawing, objective, page, row)
+        painter.restore()
+        self.mirror_x = None
         self._scale_note(painter, drawing, page, row)
         if self.curve is not None:
             self._field_plot(painter, self.curve, drawing, column, row)
         painter.end()
+
+    def _field_title(self) -> tuple[str, str]:
+        return FIELD_TITLE_TO_SAMPLE if self.to_sample else FIELD_TITLE
+
+    def _mirror(self, painter: QPainter) -> None:
+        """Mirror what is painted next about ``mirror_x``; a second time undoes it."""
+        assert self.mirror_x is not None
+        painter.translate(2.0 * self.mirror_x, 0.0)
+        painter.scale(-1.0, 1.0)
+
+    def _upright(self, painter: QPainter, box: QRectF) -> QRectF:
+        """Where to write what belongs in ``box``, with the painter no longer mirrored, if it was."""
+        if self.mirror_x is None:
+            return box
+        self._mirror(painter)
+        return QRectF(2.0 * self.mirror_x - box.right(), box.top(), box.width(), box.height())
 
     def _text(
         self,
@@ -470,6 +501,9 @@ class ObjectiveSketch(QWidget):
     ) -> None:
         """One line of text in ``box``, noted in ``labels``."""
         painter.save()
+        box = self._upright(painter, box)
+        if self.mirror_x is not None and align in (Align.AlignLeft, Align.AlignRight):
+            align = Align.AlignLeft if align == Align.AlignRight else Align.AlignRight
         font = painter.font()
         font.setItalic(italic)
         painter.setFont(font)
@@ -559,8 +593,7 @@ class ObjectiveSketch(QWidget):
             QPointF(x, drawing.axis_y), QPointF(drawing.pupil_x + BEAM_BEYOND_PX, drawing.axis_y)
         )
 
-    @staticmethod
-    def _sphere(painter: QPainter, drawing: ObjectiveDrawing) -> None:
+    def _sphere(self, painter: QPainter, drawing: ObjectiveDrawing) -> None:
         """The principal sphere, as far as the NA cone reaches it, and the cone's half-angle
         (named beside its arc in a cone wide enough)."""
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -581,12 +614,14 @@ class ObjectiveSketch(QWidget):
         if abs(drawing.sample_x + out * along - drawing.front_x) < 8:
             out += 14
         centre = QPointF(drawing.sample_x + out * along, drawing.axis_y - out * up)
-        painter.drawText(QRectF(centre.x() - 8, centre.y() - 8, 16, 16), Align.AlignCenter, "θ")
+        painter.save()
+        box = self._upright(painter, QRectF(centre.x() - 8, centre.y() - 8, 16, 16))
+        painter.drawText(box, Align.AlignCenter, "θ")
+        painter.restore()
 
-    @staticmethod
-    def _rays(painter: QPainter, drawing: ObjectiveDrawing) -> None:
-        """The rays from the axial point: solid with an arrow if they get through, dashed up
-        to what stops them if not."""
+    def _rays(self, painter: QPainter, drawing: ObjectiveDrawing) -> None:
+        """The rays from the axial point, or to it: solid with an arrow, the way the light goes, if
+        they get through, dashed up to what stops them if not."""
         for ray in drawing.rays:
             style = Qt.PenStyle.SolidLine if ray.passes else Qt.PenStyle.DashLine
             painter.setPen(QPen(RAY, 1.2, style))
@@ -595,8 +630,9 @@ class ObjectiveSketch(QWidget):
             if ray.passes:
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(RAY)
+                tip, length = (end - QPointF(7, 0), 7) if self.to_sample else (end, -7)
                 painter.drawPolygon(
-                    QPolygonF([end, end + QPointF(-7, -2.5), end + QPointF(-7, 2.5)])
+                    QPolygonF([tip, tip + QPointF(length, -2.5), tip + QPointF(length, 2.5)])
                 )
         painter.setPen(QPen(INK, 0.8))
         painter.setBrush(RAY)
@@ -878,7 +914,7 @@ class ObjectiveSketch(QWidget):
             return QPointF(plot.left() + share * plot.width(), axis_y - height_mm * scale)
 
         title_y = plot.top() - 4 * row  # a line clear of the unit
-        for number, text in enumerate(FIELD_TITLE):
+        for number, text in enumerate(self._field_title()):
             line = QRectF(column.left(), title_y + number * (row - 1), column.width(), row)
             self._text(painter, line, text)
 

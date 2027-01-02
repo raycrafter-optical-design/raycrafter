@@ -29,7 +29,8 @@ from dataclasses import asdict, dataclass, field, replace
 
 import numpy as np
 
-from raycrafter.core import focusing
+from raycrafter.core import focusing, sealed_parts
+from raycrafter.core.assembly_errors import body_index
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
 from raycrafter.core.fast_trace import Light
@@ -62,6 +63,7 @@ from raycrafter.core.transmission import compute_transmission
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts, with_quadrature
 from raycrafter.core.wavefront_results import compute_psf
 from raycrafter.core.windows import is_window
+from raycrafter.core.work_sharing import in_order
 from raycrafter.lenscatalog.catalog import LensCatalog
 
 GAP_STEP_MM = 0.05  # the move that shows how much a gap changes the divergence
@@ -121,7 +123,10 @@ class ExpanderMeasures:
     one_spacing : bool
         Which of the two.
     adjusted_gap : int
-        The gap that is set, from 1.
+        The gap that is set, from 1: that behind the part of this number.
+    focused_part : str
+        The part whose own focus ring sets the light parallel, where it is no gap between parts: its
+        name. ``adjusted_gap`` is then its number.
     spacing_change_mm : list of float
         How far that gap is from the design's, for each wavelength at its best (longer: more).
     strehl_each_refocused : list of float
@@ -153,6 +158,7 @@ class ExpanderMeasures:
     inner_focus: InnerFocus | None
     gaussian_through: float
     spacing_travel_mm: float | None = None
+    focused_part: str = ""
 
     @property
     def kind(self) -> str:
@@ -253,7 +259,8 @@ def _powered(state: OpticalState) -> list[int]:
 
 def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
     """The last gap between two lenses, unless another changes the divergence more than twice as
-    much. A gap that only has windows on one side changes nothing.
+    much. A gap that only has windows on one side changes nothing. One inside a part in its own
+    housing is not among them, unless it is what the part's focus ring sets (``sealed_parts``).
 
     Raises
     ------
@@ -262,11 +269,16 @@ def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
     lenses = _powered(state)
     if len(lenses) < 2:
         raise ValueError("it takes two lenses to set the light parallel by the gap between them")
+    gaps = [
+        gap for gap in range(lenses[0], lenses[-1]) if not sealed_parts.is_gap_fixed(state, gap)
+    ]
+    if not gaps:
+        raise ValueError("its lenses are in one part, in which no distance can be set")
     here = light_behind(state, lights).common_divergence
     slopes = [
         (light_behind(with_gap_longer(state, gap, GAP_STEP_MM), lights).common_divergence - here)
         / GAP_STEP_MM
-        for gap in range(lenses[0], lenses[-1])
+        for gap in gaps
     ]
     chosen = len(slopes) - 1
     steepest = int(np.nanargmax(np.abs(slopes)))
@@ -274,7 +286,7 @@ def adjusted_gap(state: OpticalState, lights: Sequence[AnyField]) -> Spacing:
         chosen = steepest
     if not abs(slopes[chosen]) > LEAST_SLOPE:
         raise ValueError("no gap between the lenses changes how parallel the light leaves")
-    return Spacing(lenses[0] + chosen, float(slopes[chosen]))
+    return Spacing(gaps[chosen], float(slopes[chosen]))
 
 
 def set_spacing(
@@ -383,14 +395,18 @@ def _inner_focus(state: OpticalState, catalog: LensCatalog) -> InnerFocus | None
 
 
 def _decentre_errors(state: OpticalState, light: AnyField, spacing: Spacing) -> list[float]:
-    """How far each lens (a window does not count) may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the
-    spacing set again, up to
-    ``LARGEST_DECENTRE_MM``. A small decentre adds aberration in proportion to
-    it, much the same at every wavelength: the middle one's ``light`` is looked at."""
+    """How far each lens may be off the axis before that alone adds ``NOTICEABLE_WAVES``, the spacing set
+    again, up to ``LARGEST_DECENTRE_MM``. A window does not count, and the lenses in one housing go
+    together. A small decentre adds aberration in proportion to it, much the same at every wavelength: the
+    middle one's ``light`` is looked at."""
     _, centred, _ = set_spacing(state, [light], spacing)
     allowed_mm = []
     for index in _powered(state):
-        moved = perturbed(state, {index: ElementErrors(decentre_y_mm=TRIAL_DECENTRE_MM)})
+        members = sealed_parts.sealed_indices(state, index)
+        if members is not None and index != members[0]:
+            continue  # it moved with the first of them
+        part = index if members is None else body_index(index)
+        moved = perturbed(state, {part: ElementErrors(decentre_y_mm=TRIAL_DECENTRE_MM)})
         _, reset, _ = set_spacing(moved, [light], spacing)
         added = math.sqrt(max(reset.rms_waves[0] ** 2 - centred.rms_waves[0] ** 2, 1e-12))
         allowed_mm.append(min(TRIAL_DECENTRE_MM * NOTICEABLE_WAVES / added, LARGEST_DECENTRE_MM))
@@ -465,7 +481,10 @@ def measure_expander(
         strehl=strehl,
         rms_wavefront_waves=rms,
         one_spacing=one_spacing,
-        adjusted_gap=spacing.gap + 1,
+        adjusted_gap=sealed_parts.part_number(state, spacing.gap),
+        focused_part=sealed_parts.part_name(state, spacing.gap)
+        if sealed_parts.is_gap_inside(state, spacing.gap)
+        else "",
         spacing_change_mm=[float(change_mm) for _, _, change_mm in each],
         strehl_each_refocused=strehl_each,
         spacing_error_mm=NOTICEABLE_WAVES / per_mm,
@@ -505,6 +524,11 @@ def strehl_of_build(
         return [0.0] * len(lights), float("nan")
 
 
+def _strehl_of_build(shared: tuple, errors: dict[int, ElementErrors]) -> tuple[list[float], float]:
+    state, lights, spacing, one_spacing = shared
+    return strehl_of_build(state, errors, lights, spacing, one_spacing)
+
+
 def expander_as_built(
     state: OpticalState,
     lights: Sequence[AnyField],
@@ -541,7 +565,7 @@ def expander_as_built(
             builds=len(values),
             wavelengths_nm=[float(light.wavelength_nm) for light in lights],
             shimmed_gap=True,
-            adjusted_gap=spacing.gap + 1,
+            adjusted_gap=sealed_parts.part_number(state, spacing.gap),
             by_place=[
                 AsBuiltAt.of(light.wavelength_nm, by_colour[:, number])
                 for number, light in enumerate(lights)
@@ -552,16 +576,19 @@ def expander_as_built(
     gc.freeze()  # as ``searched_design.as_built``: the optics of the builds are freed often
     try:
         design_strehl = min(strehl_of_build(state, {}, lights, spacing, one_spacing)[0])
+        drawn = []
+        for _ in range(builds):
+            values: dict[int, dict[str, float]] = {}
+            for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
+                values.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
+            drawn.append({index: ElementErrors(**each) for index, each in values.items()})
+        results = in_order(_strehl_of_build, (state, lights, spacing, one_spacing), drawn)
         for number in range(builds):
             if stop is not None and stop():
                 raise Stopped
             if progress is not None:
                 progress(number / builds, f"build {number + 1} of {builds}")
-            values: dict[int, dict[str, float]] = {}
-            for term, draw in zip(terms, generator.uniform(-1.0, 1.0, len(terms)), strict=True):
-                values.setdefault(term.element_index, {})[term.error] = draw * term.tolerance
-            errors = {index: ElementErrors(**each) for index, each in values.items()}
-            strehl, change_mm = strehl_of_build(state, errors, lights, spacing, one_spacing)
+            strehl, change_mm = next(results)
             strehls.append(strehl)
             changes.append(abs(change_mm))
             if (number + 1) % TRIALS_BETWEEN_COLLECTIONS == 0:

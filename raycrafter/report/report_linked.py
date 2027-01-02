@@ -13,9 +13,10 @@ from raycrafter.core import cage_cubes, instruments, obstructions
 from raycrafter.core.back_aperture import clear_rectangle_half_sides_mm
 from raycrafter.core.beam_splitter_cube import share_text, way_text
 from raycrafter.core.correction_collar import has_collar, setting_text
-from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.element_drawing import black_box_side_text, objective_side_text
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.plot_geometry import field_name, field_position_text, focal_length_text
+from raycrafter.core.field_names import field_name
+from raycrafter.core.plot_geometry import focal_length_text, position_text
 from raycrafter.core.polarisation_plates import axis_text, is_wave_plate
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import (
@@ -27,6 +28,7 @@ from raycrafter.core.state import (
     PlacedObstruction,
 )
 from raycrafter.lenscatalog import cousa
+from raycrafter.report.scan_fields import scan_grid_html
 
 AIR = "air"
 
@@ -93,6 +95,8 @@ def row_values(element, wavelength_nm: float) -> dict[str, str]:
     if isinstance(element, PlacedLens):
         if element.is_black_box:
             notes.append(black_box_side_text(element) or "")
+        elif element.is_objective:
+            notes.append(objective_side_text(element) or "")
         elif element.flipped:
             notes.append("flipped")
         if element.cube is not None:
@@ -223,14 +227,18 @@ def parts_table_html(state: OpticalState) -> str:
 
 def field_legend_html(state: OpticalState) -> str:
     """One chip for each field, in its colour: click hides or shows the field in every plot and
-    in the 3D view, and resting on it highlights the field. Empty for a single field."""
+    in the 3D view, and resting on it highlights the field. Empty for a single field. The scan
+    points of a bench that scans are a small grid instead (``scan_fields.scan_grid_html``)."""
     if len(state.fields) < 2:
         return ""
+    grid = scan_grid_html(state)
+    if grid:
+        return grid
     chips = "".join(
         f'<button type="button" class="field-chip" data-field="{index}" aria-pressed="true" '
         f'title="Click to hide or show {field_name(index)} in every plot">'
         f'<span class="swatch" style="background:{colour}"></span>'
-        f"{html.escape(field_name(index))} <small>{html.escape(field_position_text(light))}</small></button>"
+        f"{html.escape(field_name(index))} <small>{html.escape(position_text(state, light))}</small></button>"
         for index, (light, colour) in enumerate(zip(state.fields, field_colours(state)))
     )
     return f'<div class="field-legend" role="group" aria-label="Fields">{chips}</div>'

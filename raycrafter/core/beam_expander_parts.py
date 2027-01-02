@@ -30,6 +30,7 @@ from raycrafter.core.state import AnyElement, InstrumentInput
 from raycrafter.lenscatalog import whitebox
 
 KIND_NAME = "beam_expander"
+VENDOR = "Thorlabs"
 # The diameter (mm) of the beam in the maker's file, by magnification
 BEAM_MM = {"GBE02": 8.5, "GBE03": 9.0, "GBE05": 5.0, "GBE10": 3.0, "GBE15": 2.5, "GBE20": 2.0}
 # "Parallel" is judged by the ray at this share of that beam's radius, which balances the middle of the
@@ -87,7 +88,7 @@ PARTS = {
 
 def group_names(part: str) -> tuple[str, str]:
     """The part numbers of an expander's input and output groups among the black boxes."""
-    return whitebox.expander_groups(f"Thorlabs {part}")
+    return whitebox.expander_groups(f"{VENDOR} {part}")
 
 
 def build(inputs: Mapping[str, InstrumentInput]) -> list[AnyElement]:
@@ -279,6 +280,8 @@ KIND = InstrumentKind(
     summary=summary,
     in_instruments_menu=False,  # a part, like a lens: it has a tool of its own
     single_part=True,
+    is_sealed=True,
+    focus_gap_input="focus_mm",
     bar_inputs=("focus_mm",),
     input_limits=input_limits,
     collimated_inputs=collimated_inputs,

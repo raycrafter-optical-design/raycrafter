@@ -10,17 +10,24 @@ separate evaluation plane (#283) and the Strehl ratio is the image plane's. The 
 
 from __future__ import annotations
 
+import copy
 import html
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
+
+import numpy as np
 
 from raycrafter.core import availability
 from raycrafter.core.availability import collects_light
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.cylinders import has_cylinders
+from raycrafter.core.field_sweep import smallest_common_spot
 from raycrafter.core.fields import chief_ray_angle_deg
+from raycrafter.core.focal_bow import is_large
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.own_focus import ignores_field_curvature, sharing_focus
 from raycrafter.core.scanner_figures import ScannerFigures
 from raycrafter.core.search_report import LIGHT_IN_A_MOUNT, LIGHT_INTO_THE_GUIDE, LIGHT_NAMES
 from raycrafter.core.state import OpticalState
@@ -30,6 +37,7 @@ from raycrafter.report.phantom_report import phantom_result, usable
 from raycrafter.report.report_header import (
     airy_scale,
     ideal_lenses_only,
+    lenses_without_glass,
     worst_spot,
     worst_strehl,
     worst_strehl_text,
@@ -43,6 +51,8 @@ STREHL = "Worst Strehl ratio over the field"
 BALLISTIC_COLLECTED = "Light collected (ballistic)"  # of a phantom that cannot be followed
 LIGHT_COLLECTED = "Light collected"  # the light delivered, as a detector design's table calls it
 # What a search worked out and a design brings with it (``comparison.SearchFigures``)
+# Said where field curvature and tilt are not counted (#646)
+BOW = "Bow of the focal plane at the sample"
 PRACTICE = "Strehl ratio in practice"
 LENGTH = "Length"
 TELECENTRIC = "Telecentric to within"
@@ -146,6 +156,7 @@ ROWS = (
     MetricRow("RMS spot radius (worst field)", "µm", LOWER, 2),
     MetricRow("RMS radius over the Airy radius", "×", LOWER, 2),
     MetricRow(STREHL, "", HIGHER, 3),
+    MetricRow(BOW, "\u00b5m", LOWER, 1),
     MetricRow(PRACTICE, "", HIGHER, 2, as_shown=True),
     MetricRow(LENGTH, "mm", None, 0, as_shown=True),
     MetricRow(TELECENTRIC, "\u00b0", LOWER, 1, as_shown=True),
@@ -175,6 +186,23 @@ def add_search_figures(metrics: dict[str, float], found: SearchFigures) -> None:
     metrics.update({name: value for name, value in pairs if value is not None})
     if found.practice is not None and found.low is not None and found.high is not None:
         metrics[PRACTICE_LOW], metrics[PRACTICE_HIGH] = found.low, found.high
+
+
+def judged_alike(states: Sequence[OpticalState]) -> tuple[list[OpticalState], str]:
+    """The designs, all judged with each point at its own best focus if any of them is, as figures
+    found in different ways cannot be compared (#646); and a sentence on it, "" if none is."""
+    ignoring = [ignores_field_curvature(state) for state in states]
+    if not any(ignoring):
+        return list(states), ""
+    alike = []
+    for state in states:
+        state = copy.copy(state)
+        state.ignore_field_curvature = True
+        alike.append(state)
+    said = "Field curvature and tilt are not counted: each point is judged at its own best focus"
+    if not all(ignoring):
+        said += ", for every design here, as at least one of them is set so"
+    return alike, said + "."
 
 
 def design_metrics(state: OpticalState) -> dict[str, float]:
@@ -219,6 +247,16 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     cylinders = has_cylinders(state)
     spot = spots[worst_spot(spots, cylinders)]  # as the header's spot indicator
     if spot.has_light and not collimation.is_collimated and not collects:
+        # Each field at its own best focus (#646), but not far from any, as the Strehl ratio is
+        sheet = (
+            at_image.compute_wavefront_vs_field().sheet if ignores_field_curvature(state) else None
+        )
+        if sheet is not None and not sheet.is_counted:
+            radii = [
+                smallest_common_spot([spots[n] for n in sharing_focus(state.fields, number)])[1]
+                for number in range(len(spots))
+            ]
+            spot = replace(spot, rms_radius=float(np.nanmax(np.concatenate(radii))))
         values["RMS spot radius (worst field)"] = spot.rms_radius * 1000.0
         airy, _name = airy_scale(spot, cylinders)  # a cylinder's: its ring's mean radius (#477)
         if airy is not None:
@@ -232,6 +270,13 @@ def design_metrics(state: OpticalState) -> dict[str, float]:
     )
     if worst is not None and math.isfinite(worst[0]):
         values[STREHL] = worst[0]
+        # Over the whole scan where two mirrors scan, else along the field
+        over_scan = at_image.compute_scan_map().sheet
+        sheet = over_scan or at_image.compute_wavefront_vs_field().sheet
+        if sheet is not None and math.isfinite(sheet.at_sample_um):
+            values[BOW] = sheet.at_sample_um
+    if lenses_without_glass(state):
+        return values
     # Without a microscope objective's own losses, as the design report has it (#429).
     objective = objective_to_leave_out(at_image.state)
     transmission = at_image.compute_transmission(objective)
@@ -311,6 +356,8 @@ def summary_table_html(names: list[str], metrics: list[dict[str, float]], note: 
             if row.name == PRACTICE and PRACTICE_LOW in metrics[index]:
                 low = metrics[index][PRACTICE_LOW]  # as the list and a tolerance report have it
                 delta = f'<span class="delta">9 builds in 10 reach {low:.2f}</span>' + delta
+            if row.name == BOW and is_large(value):
+                delta += " <small>large</small>"
             if row.name == TRANSMISSION and OBJECTIVE_LEFT_OUT in metrics[index]:
                 delta += " <small>objective not counted</small>"
             if row.name == LIGHT_COLLECTED and OF_ALL_THE_GUIDE_SENDS in metrics[index]:

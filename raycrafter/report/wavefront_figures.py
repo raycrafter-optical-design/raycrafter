@@ -10,14 +10,12 @@ from raycrafter import palette
 from raycrafter.core.far_field import picture_scale
 from raycrafter.core.light_sheet import SQRT_2, LightSheetResult
 from raycrafter.core.plot_geometry import PSF_LOG_DECADES, psf_levels
-from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
+from raycrafter.core.wavefront import DIFFRACTION_LIMIT_RMS_WAVES, DIFFRACTION_LIMIT_STREHL
 from raycrafter.core.wavefront_results import PsfResult, WavefrontVsFieldResult
 from raycrafter.report.figures import new_axes, note_airy, style_axes
 
 PSF_FIGURE_SIZE = (5.6, 4.2)  # inches
 SWEEP_FIGURE_SIZE = (6.4, 5.0)
-# The RMS wavefront error (waves) of a Strehl ratio of 0.8, for small errors (Marechal).
-DIFFRACTION_LIMIT_RMS_WAVES = float(np.sqrt(-np.log(DIFFRACTION_LIMIT_STREHL)) / (2.0 * np.pi))
 
 
 def draw_psf(result: PsfResult, logarithmic: bool = False) -> Figure:

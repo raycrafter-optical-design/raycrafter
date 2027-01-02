@@ -403,3 +403,26 @@ def test_a_beam_expander_has_no_gap_to_choose(application):
     window = MainWindow(act508_model())
     dialog = ToleranceDialog(window, window.model, is_parallel=True)
     assert dialog.shim.parent() is None and dialog.wavelengths.parent() is None
+
+
+def test_the_dialog_shows_and_sets_whether_field_curvature_counts(application, monkeypatch):
+    """Ticked by itself where a mirror scans; only a change of the tick makes it a choice."""
+    window = MainWindow(act508_model())
+    actions = window.tolerancing
+    monkeypatch.setattr(actions, "start", lambda *_args, **_kwargs: None)
+    model = window.model
+    assert not ToleranceDialog(window, model).own_focus.isChecked()
+
+    def accept(ticked: bool):
+        def run(dialog) -> QDialog.DialogCode:
+            dialog.own_focus.setChecked(ticked)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ToleranceDialog, "exec", run)
+        actions.open_dialog()
+
+    accept(False)
+    assert model.state.ignore_field_curvature is None
+    accept(True)
+    assert model.state.ignore_field_curvature is True
+    assert ToleranceDialog(window, model).own_focus.isChecked()

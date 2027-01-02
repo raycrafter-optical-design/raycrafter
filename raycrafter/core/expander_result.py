@@ -65,9 +65,12 @@ class ExpanderDesign(FoundDesign):
         )
         if len(expander.wavelengths_nm) > 1:
             moves = ", ".join(f"{change:+.2f}" for change in expander.spacing_change_mm)
+            where = f"gap {expander.adjusted_gap}"
+            if expander.focused_part:
+                where = f"the focus of the {expander.focused_part}"
             text += (
-                f"The best spacing for each wavelength alone is {moves} mm from the design's (gap "
-                f"{expander.adjusted_gap}). "
+                f"The best spacing for each wavelength alone is {moves} mm from the design's "
+                f"({where}). "
             )
         off_axis_mm = min(expander.decentre_error_mm)
         text += (

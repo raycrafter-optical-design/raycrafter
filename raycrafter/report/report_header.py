@@ -28,6 +28,7 @@ from raycrafter.core.plot_geometry import (
     magnification_text,
 )
 from raycrafter.core.spots import SpotResult, airy_ring_of
+from raycrafter.core.state import PlacedLens
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text, rounded_up
 from raycrafter.core.wavefront import DIFFRACTION_LIMIT_STREHL
 
@@ -92,7 +93,8 @@ class HeaderFacts:
     transmission: object  # TransmissionResult
     stop_warnings: list[str]
     has_stop: bool
-    ideal_only: bool = False  # every lens an ideal thin lens: no aberrations, glass or coatings
+    ideal_only: bool = False  # only ideal thin lenses focus the light: no aberrations
+    without_glass: bool = False  # every lens an ideal thin lens: no glass or coatings
     objective_left_out: bool = False  # its losses are not in ``transmission`` (#429)
     field_name: str = ""
     field_angle_deg: float = math.inf  # the design's largest field angle: sweeps judged up to it
@@ -425,14 +427,30 @@ def transmission_indicator(transmission, objective_left_out: bool = False) -> In
     )
 
 
+def is_plain_ideal_lens(element) -> bool:
+    """True for an ideal thin lens with no aberrations of its own, a datasheet objective apart."""
+    return (
+        isinstance(element, PlacedLens)
+        and element.is_paraxial
+        and element.aberrations is None
+        and not element.is_objective
+    )
+
+
+def lenses_without_glass(state) -> bool:
+    """True if every lens of the design is a plain ideal one: none has glass or coatings, so the
+    transmission has nothing to judge, whatever mirrors there are (their losses are not in it)."""
+    return bool(state.lenses) and all(is_plain_ideal_lens(lens) for lens in state.lenses)
+
+
 def ideal_lenses_only(state) -> bool:
-    """True if every lens of the design is an ideal thin lens: it has no aberrations, glass or
-    coatings, so the spot, focus, Strehl ratio and transmission have nothing to judge. A
+    """True if everything that focuses the light is an ideal thin lens: it has no aberrations,
+    so the spot, focus and Strehl ratio have nothing to judge. A
+    curved mirror is traced as it is, aberrations and all, so one is enough to judge. A
     paraxial lens with aberrations (#323) has a spot and a Strehl ratio worth judging, and so
     has a datasheet objective (#355), whose wavefront is a perfect objective's."""
-    return bool(state.lenses) and all(
-        lens.is_paraxial and lens.aberrations is None and not lens.is_objective
-        for lens in state.lenses
+    return bool(state.focusing_elements) and all(
+        is_plain_ideal_lens(element) for element in state.focusing_elements
     )
 
 
@@ -462,6 +480,16 @@ IDEAL_REASON = (
 def ideal(name: str, what: str, card_key: str) -> Indicator:
     """A grey indicator for a design of ideal thin lenses only."""
     return Indicator(name, UNASSESSED, f"{what} not assessed: {IDEAL_REASON}.", card_key)
+
+
+# The transmission's grey indicator where every lens is ideal but a mirror focuses light too.
+NO_GLASS = Indicator(
+    TRANSMISSION_NAME,
+    UNASSESSED,
+    "Glass and coating transmission not assessed: the lenses are ideal, with no glass or "
+    "coatings, and what the mirrors lose is not counted.",
+    "transmission",
+)
 
 
 def for_light_guide(name: str, what: str, card_key: str) -> Indicator:
@@ -539,7 +567,9 @@ def _indicators(facts: HeaderFacts) -> list[Indicator]:
         strehl_indicator(facts.sweep, facts.image_plane_note, facts.field_angle_deg),
         vignetting_indicator(facts.vignetting, facts.field_angle_deg),
         stop_indicator(facts),
-        transmission_indicator(facts.transmission, facts.objective_left_out),
+        NO_GLASS
+        if facts.without_glass
+        else transmission_indicator(facts.transmission, facts.objective_left_out),
     ]
 
 
@@ -636,6 +666,7 @@ def key_numbers(
     cylinders: bool = False,
     objective_left_out: bool = False,
     collects: bool = False,
+    without_glass: bool = False,
 ) -> list[str]:
     """The large numbers at the top: focal length, f-number, field of view, RMS radius (with its
     ratio to the Airy radius), worst Strehl ratio, the light delivered (``delivered``: its
@@ -655,6 +686,7 @@ def key_numbers(
     (a design with a cylindrical lens, #365), e.g. "of the y-z section". ``cylinders``: the
     spot is judged against its Airy ring's mean radius (``airy_scale``, #477). ``collects``: a design
     to collect light (``availability.collects_light``) has the light first, and no numbers of an image.
+    ``without_glass``: no transmission tile, as no lens has glass (``lenses_without_glass``).
     """
     tiles = []
     if collects:
@@ -703,7 +735,7 @@ def key_numbers(
         title, value, note = on_target
         tiles.append(kpi_html(title, html.escape(value), note))
     if (
-        not ideal_only
+        not (ideal_only or without_glass)
         and not transmission.unavailable_reason
         and not math.isnan(float(transmission.glass_and_coatings))
     ):

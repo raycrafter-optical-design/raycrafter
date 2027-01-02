@@ -224,7 +224,8 @@ def _plot_tool(get_plot_png: Callable[[str], bytes]) -> Callable:
         else the first lens; get_footprint_diagram takes any surface), rms_vs_field, back_aperture,
         pupil_walk, pupil_power, vignetting (against field angle), psf, two_photon (the spot of
         two-photon excitation, with its FWHM) and two_photon_scan (across the scan), wavefront_vs_field (Strehl
-        and wavefront error), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
+        and wavefront error), scan_map (the same over both
+        angles of a scan), colour_spot, colour_mtf and focal_shift (all the design's wavelengths
         together), image_simulation (a chessboard as the design images it), star_field (a
         field of stars, each traced) and star_test (one star in and out of focus, from the PSF),
         focal_rays,
@@ -316,6 +317,8 @@ def _tolerance_job_tools(
         return_mirror_tilt_deg: float | None = None,
         objective_decentre_mm: float | None = None,
         assemblies_as_one: bool | None = None,
+        mirror_coarse_tilt_deg: float | None = None,
+        mirror_fine_tilt_deg: float | None = None,
     ) -> dict:
         """Start run_tolerance_analysis (same arguments) in the background and return at
         once with a job_id: use this for any run longer than about 30 s, e.g. the default 500
@@ -347,6 +350,8 @@ def _tolerance_job_tools(
                 return_mirror_tilt_deg=return_mirror_tilt_deg,
                 objective_decentre_mm=objective_decentre_mm,
                 assemblies_as_one=assemblies_as_one,
+                mirror_coarse_tilt_deg=mirror_coarse_tilt_deg,
+                mirror_fine_tilt_deg=mirror_fine_tilt_deg,
             ),
             element_tolerances,
         )

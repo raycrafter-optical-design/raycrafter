@@ -50,6 +50,7 @@ from raycrafter.report import (
     tolerance_figures,
 )
 from raycrafter.report.figures import figure_to_inline_svg
+from raycrafter.report.page_server import with_file_save_button
 from raycrafter.report.report_cards import card_html
 from raycrafter.report.tolerance_data import data_script
 from raycrafter.report.tolerance_explanations import TOLERANCE_EXPLANATIONS
@@ -124,7 +125,16 @@ def build_tolerance_report(
     """
     advice = advise(result)
     finding, finding_context = headline(result, advice)
-    design_name = title or ", ".join(result.element_names)
+    # The elements of a part in one housing all have its name
+    repeated = {
+        index
+        for each in result.tolerance_set.get("assemblies", [])
+        if each.get("is_one_part")
+        for index in each["elements"][1:]
+    }
+    design_name = title or ", ".join(
+        name for index, name in enumerate(result.element_names) if index not in repeated
+    )
     cards = top_cards(result, advice, state)
     cards.append(
         card_html(
@@ -227,7 +237,7 @@ def build_tolerance_report(
         sections=report_sections.TOLERANCE_SECTIONS,
         cards_of_section=report_sections.TOLERANCE_CARDS_OF_SECTION,
     )
-    return report_page.page_html(
+    page = report_page.page_html(
         title=f"Tolerance report: {design_name}",
         header=header,
         notes=tolerance_checked.not_checked_html(result.checked_parts) + live_banner_html(result),
@@ -242,6 +252,7 @@ def build_tolerance_report(
         footer="Click the ? beside any card to see what it shows. Esc closes the note. "
         "Keys: j and k between sections, / to jump to a card.",
     )
+    return with_file_save_button(page)
 
 
 def _shown_names(parts: list[dict]) -> list[str]:
@@ -265,7 +276,11 @@ def _placed_parts(settings: dict) -> list[dict]:
     if "return_mirror" in settings:
         parts.append(settings["return_mirror"])
     parts += [
-        {**body, "name": f"{body['name']}, as one body"} for body in settings.get("assemblies", [])
+        {
+            **body,
+            "name": body["name"] if body.get("is_one_part") else f"{body['name']}, as one body",
+        }
+        for body in settings.get("assemblies", [])
     ]
     parts.sort(key=lambda part: part.get("elements", [part["element"]])[0])
     return [source, *parts] if source is not None and has_source else parts
@@ -275,11 +290,16 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
     """The holder spec: a row for the source and for each lens and mirror, a column for each kind of
     tolerance. Where its errors in x, y and z differ, the cell is the tightest one's, and says so."""
     by_lens: dict[int, dict[str, list[HolderAdvice]]] = {}
+    placed = _placed_parts(result.tolerance_set)
+    # A part in one housing has one row: the gap behind it is that behind its last element
+    row_of = {part["elements"][-1]: part["element"] for part in placed if part.get("is_one_part")}
     for holder in advice.holders:
         kind = KIND_OF_ERROR[holder.error]
-        by_lens.setdefault(holder.element_index, {}).setdefault(kind, []).append(holder)
+        row_index = row_of.get(holder.element_index, holder.element_index)
+        by_lens.setdefault(row_index, {}).setdefault(kind, []).append(holder)
     rows_by_error = {(row.term.element_index, row.term.error): row for row in result.sensitivity}
-    lenses = {lens["element"]: lens for lens in _placed_parts(result.tolerance_set)}
+    lenses = {lens["element"]: lens for lens in placed}
+    shimmed_rows = {row_of.get(gap, gap) for gap in result.compensator_gaps}
     included = result.tolerance_set["included_tolerances"]
     columns = [
         name
@@ -293,20 +313,20 @@ def _holder_table(result: ToleranceResult, advice: ToleranceAdvice) -> str:
         for name in columns:
             found = by_lens.get(index, {}).get(name)
             if not found:  # no such error: the gap shimmed, to the image, or no glass
-                shimmed = name == "gap_mm" and index in result.compensator_gaps
+                shimmed = name == "gap_mm" and index in shimmed_rows
                 cells.append(f'<td data-value="-1">{"shimmed" if shimmed else "n/a"}</td>')
                 continue
             holder = min(found, key=_room)
             axis = f"<br>{AXIS_WORDS[holder.error]}" if len(found) > 1 else ""
             limit_words = "–" if holder.limit is None else limit_text(holder)
-            row = rows_by_error.get((index, holder.error))
+            row = rows_by_error.get((holder.element_index, holder.error))
             drop = "" if row is None else f"<br>drop {-row.strehl_change:.3f}"
             lost = 0.0 if row is None else -row.strehl_change
             mark = f"{STATUS_MARKS[holder.status]} {STATUS_WORDS[holder.status]}"
             if advice.design_is_blurred and holder.status == RELAXED:
                 mark = "not known"
             cells.append(
-                f'<td class="{holder.status}" data-element="{index}" '
+                f'<td class="{holder.status}" data-element="{holder.element_index}" '
                 f'data-error="{html.escape(holder.error)}" data-value="{lost:.6f}" '
                 f'title="{html.escape(lens["basis"][name])}">'
                 f'<span class="status-mark">{mark}</span><br>'
@@ -494,7 +514,14 @@ def _method_html(result: ToleranceResult) -> str:
         "stands for the same area, as the window's Strehl ratio). A build scores its "
         "<b>worst</b> field.",
         f"<b>Compensators</b>: {compensators}. The plane is put where the worst field is "
-        "best (one plane for all), searched around each build's own focus. A shimmed gap is set "
+        "best (one plane for all), searched around each build's own focus. "
+        + (
+            "Each field is then judged at its own best focus, so field curvature and a tilted "
+            "focal plane do not count. "
+            if grid.own_focus
+            else ""
+        )
+        + "A shimmed gap is set "
         "for the smallest mean wavefront error over the fields, within ±2 mm and at least 0.1 mm "
         "from touching.",
         f"<b>Errors included</b>: {html.escape(errors)}. Decentre moves a whole lens across the "
@@ -518,11 +545,11 @@ def _method_html(result: ToleranceResult) -> str:
         "from its angle"
         + (
             ""
-            if settings.get("assemblies")
+            if any(not each.get("is_one_part") for each in settings.get("assemblies", []))
             else "; and an assembly moving as one body (its lenses move one by one)"
         )
         + ". Allow some margin for them. Light that is lost costs nothing here: only sharpness is judged. Mirrors "
-        "are taken as put in place, not as aligned afterwards.",
+        "are taken as left with these errors, after any aligning.",
     ]
     items += [f"<b>Note</b>: {html.escape(note)}." for note in result.notes]
     return (
@@ -597,7 +624,7 @@ def _shim_subtitle(shim: ShimAdvice) -> str:
         else f"9 builds in 10 change it by {shim.range_90_mm[0]:+.2f} to "
         f"{shim.range_90_mm[1]:+.2f} mm"
     )
-    needless = "" if shim.helps else "; it wins nothing"
+    needless = "" if shim.helps else "; it wins too little to matter"
     return f"Design length {shim.nominal_mm:.2f} mm; {moved}{needless}"
 
 

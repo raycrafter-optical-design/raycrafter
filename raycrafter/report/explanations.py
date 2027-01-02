@@ -80,6 +80,24 @@ EXPLANATIONS = {
             "spread out too.",
         ],
     ),
+    "two_photon_images": (
+        "What the scan does to the image",
+        [
+            "What a lower Strehl ratio costs depends on what you image. Here three invented samples are "
+            "imaged with the light of this design: <b>cell bodies</b> 30 µm across, <b>dendrites</b> "
+            "1 to 3 µm thick with spines, and <b>axons</b> of 0.5 to 1 µm.",
+            "Each <b>picture</b> is the same piece of sample at nine positions of the scan, on one "
+            "scale of brightness. Click it to see it larger.",
+            "The <b>maps</b> give the mean brightness of the structures in the focal plane, for the same "
+            "laser power, in % of the brightest position. Aberrations spread the light: a cell body "
+            "is large enough to catch most of what is spread, an axon is not.",
+            "The <b>graph</b> has the same numbers against the Strehl ratio, without what is lost "
+            "where light is cut off. A tiny bead would lose more than the axons: it goes as the "
+            "square of the Strehl ratio.",
+            "Twice the laser power gives four times the signal, so a dim corner can be made bright "
+            "again, as far as the tissue bears it. The blur stays.",
+        ],
+    ),
     "psf": (
         "Point spread function (PSF)",
         [
@@ -214,6 +232,21 @@ EXPLANATIONS = {
             "A <b>collimated</b> output (as from a beam expander) forms no image, but its "
             "wavefront can still be judged: it is compared with a flat one, and the Strehl "
             "ratio is that of a perfect lens focusing the light.",
+        ],
+    ),
+    "scan_map": (
+        "Quality over the scan",
+        [
+            "How good the image is at every pair of scan angles, both signs of each, at the "
+            "wavelength stated. Each cell is the field at the angles of its middle; hover for "
+            "its numbers. The fields of the design do not set the grid.",
+            "A framed cell is <b>diffraction limited</b>: a Strehl ratio of 0.8 or more, or an RMS "
+            "wavefront error of about 0.075 waves or less. Light colours are good in both maps, and "
+            "the Strehl ratio's always run from 0 to 1. A missing corner means part of the light is "
+            "cut off there.",
+            "The image plane is flat and stays where it is, so a curved or tilted focus counts as "
+            "error here. The plots against scan angle follow one line of this map: the row, or "
+            "column, where the slow scanner stands.",
         ],
     ),
     "vignetting": (
@@ -415,10 +448,11 @@ EXPLANATIONS = {
         [
             "Where the focus lies for beams arriving at different angles, as Zemax's field curvature plot gives "
             "it: that of rays very close to the chief ray, not the best focus of the whole beam. The vertical "
-            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from the current "
-            "image plane (zero is on the green line, negative is in front of it).",
-            "A flat detector can only be at one distance, so the further these curves bend away from the "
-            "green line, the more out of focus the edges of the field are when the centre is sharp.",
+            "axis is the beam angle from the axis; the horizontal axis is how far the focus is from that <b>on the "
+            "axis</b>, which is always the zero (negative is in front of it). The line above the plot says how "
+            "far that zero is from the image plane.",
+            "A flat detector can only be at one distance, so the further these curves bend away from "
+            "zero, the more out of focus the edges of the field are when the centre is sharp.",
             "Blue (tangential) and orange (sagittal) separating from each other is astigmatism. The dashed "
             "horizontal line, when present, marks the selected field's angle.",
             "It is given only for a design with a field off the axis whose light comes to a focus.",
@@ -446,14 +480,14 @@ EXPLANATIONS = {
             "Where the beam of <b>every field</b> crosses one surface of the design, seen face-on, as "
             "Zemax's Footprint Diagram: the surface is the marked back aperture, else the stop, "
             "else the front of the first lens (the window lets you choose any element, any surface "
-            "of a lens, or the image plane). Each field has its own colour and marker; the legend "
-            "gives its angle and wavelength. A cross marks each chief ray. Only the rays round the "
+            "of a lens, or the image plane). The colours are those of the "
+            "fields at the top of the page, where fields may share one; rest on a field there to pick "
+            "out its beam here, or click to hide it. A cross marks each chief ray. Only the rays round the "
             "edge of each beam are drawn, so each field is an outline (a ring) of its beam, as in "
             'Zemax; the window\'s "Fill beams" box adds the rays over the area.',
             "The <b>dark circle</b> is the surface's clear aperture. Rays outside it are drawn "
-            "hollow: they are cut off there. The numbers beside the plot are those Zemax prints: "
-            "the least and greatest x and y of any ray, the largest radius, the aperture "
-            "diameter, and the share of the light inside it.",
+            "hollow: they are cut off there. The line above the plot gives the largest radius of "
+            "any ray, the aperture diameter, and the share of the light inside it.",
             "Use it to see whether the beams fit the hardware, and how far each field walks across "
             "a lens. The extremes are the beam's edge.",
         ],

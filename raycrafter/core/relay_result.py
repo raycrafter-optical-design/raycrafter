@@ -12,7 +12,8 @@ from collections.abc import Iterator, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from raycrafter.core.found_on_bench import BenchObjective
+from raycrafter.core.focal_bow import OBJECTIVE_MM, bow_words, parallel_at_sample_um
+from raycrafter.core.found_on_bench import GIVEN, BenchObjective
 from raycrafter.core.relay_lists import MIRROR_SHIFTS, RelayCoverage
 from raycrafter.core.relay_measures import RelayMeasures
 from raycrafter.core.relay_request import RelayRequest
@@ -90,6 +91,35 @@ class RelayDesign(FoundDesign):
         """From the scan lens's last vertex to the tube lens's first."""
         return self.gaps_mm[self.scan_count - 1]
 
+    def bow_um_with(self, objective_mm: float | None) -> float | None:
+        """How curved the focal plane is at the sample of an objective, None for the assumed one."""
+        if self.relay is None or self.relay.bow_per_mm is None:
+            return None
+        to_mirror = self.next_mirror is not None
+        return parallel_at_sample_um(self.relay.bow_per_mm, objective_mm, to_mirror)
+
+    @property
+    def given_objective_mm(self) -> float | None:
+        """The focal length of the objective if the user gave it: theirs, by which the bow was judged,
+        also where the bench has a longer one that takes the light in air."""
+        objective = self.objective
+        if objective and objective.given_mm is not None:
+            return float(objective.given_mm)
+        return objective.focal_length_mm if objective and objective.chosen == GIVEN else None
+
+    @property
+    def bow_um(self) -> float | None:
+        """``bow_um_with`` the user's objective, or the assumed one."""
+        return self.bow_um_with(self.given_objective_mm)
+
+    @property
+    def bow_sentence(self) -> str:
+        """The bow in words, with the objective it goes by; empty where it is not known."""
+        if self.bow_um is None:
+            return ""
+        given = self.given_objective_mm
+        return bow_words(self.bow_um, given or OBJECTIVE_MM, assumed=given is None)
+
     def light_sentence(self) -> str:
         """What the light is like at the back aperture, in words."""
         relay, strehl = self.relay, self.measures.strehl
@@ -98,9 +128,12 @@ class RelayDesign(FoundDesign):
         if self.next_mirror is not None:
             at = over = "next mirror"
             over = "beam's width"
-        focus = "all angles and colours in one focus"
+        angles = "each angle in its own focus" if self.measures.strehl_on_flat_plane else ""
+        focus = f"{angles or 'all angles'} and colours in one focus"
         if self.measures.strehl_in_one_focus:
-            focus = "all angles in one focus, set for each colour"
+            focus = f"{angles or 'all angles in one focus'}, set for each colour"
+        elif angles:
+            focus = f"{angles}, the same for all colours"
         text = (
             f"At the {at} the light gives a Strehl ratio of {strehl[0]:.2f} on the axis, "
             f"{strehl[1]:.2f} at half and {strehl[-1]:.2f} at full scan, {focus}. "
@@ -115,7 +148,10 @@ class RelayDesign(FoundDesign):
                 f". The colours land {relay.lateral_colour_airy:.1f} Airy radii apart at full scan: "
                 "images taken in different colours differ a little in scale"
             )
-        return text + "."
+        text += "."
+        if self.bow_sentence:
+            text += f" The focal plane bows by {self.bow_sentence}."
+        return text
 
     def to_plain(self) -> dict:
         plain = super().to_plain()
@@ -127,6 +163,7 @@ class RelayDesign(FoundDesign):
             "tube_lens": self.tube_lens,
             "scan_lens_count": self.scan_count,
             "is_symmetric": self.is_mirror_pair,
+            "bow_at_sample_um": self.bow_um,
             "different_lenses": self.different_lenses,
             "mirror_distance_mm": mirror_distance_mm,
             "scan_to_tube_mm": self.lenses_apart_mm,

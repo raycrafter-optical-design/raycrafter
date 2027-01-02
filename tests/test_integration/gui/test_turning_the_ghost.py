@@ -116,7 +116,6 @@ def test_an_assembly_is_turned_as_a_whole(window):
 @pytest.mark.parametrize(
     ("tool", "reason"),
     [
-        (Tool.ADD_OBJECTIVE, "cannot be turned round"),
         (Tool.ADD_BEAM_SPLITTER_CUBE, "cannot be turned round"),
         (Tool.ADD_PARAXIAL_LENS, "Click on the axis"),  # the same both ways round
         (Tool.ADD_MIRROR, "Click on the axis"),
@@ -179,3 +178,23 @@ def test_f_while_choosing_a_replacement_turns_the_lens_and_what_replaces_it(wind
     browser.replace_button.click()
     (new_lens,) = model.state.elements
     assert new_lens.part_number == "AC254-150-A" and new_lens.flipped
+
+
+def test_a_datasheet_objective_faces_the_way_the_light_goes(window):
+    """To the sample once the beam has met something; F turns it the other way from there (#648)."""
+    window.model.insert_lens("AC254-050-A", 100.0)
+    window.finish_pending_redraw()
+    window.tool_palette.tool_actions[Tool.ADD_OBJECTIVE].trigger()
+    placement, panel = window.side_view.placement, window.tools.objectives.panel
+    move_to(window, 60.0)
+    assert not placement.elements[0].flipped and not panel.sketch.to_sample
+    move_to(window, 150.0)
+    assert placement.elements[0].flipped and panel.sketch.to_sample
+    assert "F turns it round" in window.statusBar().currentMessage()
+    press_f(window)
+    assert not placement.elements[0].flipped and not panel.sketch.to_sample
+    press_f(window)
+    place = move_to(window, 155.0)
+    QTest.mouseClick(window.windowHandle(), LEFT, pos=place)
+    lens = window.model.state.elements[-1]
+    assert lens.is_objective_to_sample and lens.z == pytest.approx(155.0, abs=3.0)

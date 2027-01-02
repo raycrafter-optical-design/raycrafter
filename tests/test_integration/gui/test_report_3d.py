@@ -87,6 +87,9 @@ class QuickReport:
         names = ", ".join(lens["part_number"] for lens in design["elements"])
         return f"<html><body>lenses: {names}</body></html>"
 
+    def panel(self, design: dict) -> str:
+        raise AssertionError("no design here has a part that comes later")
+
     def close(self) -> None:
         pass
 

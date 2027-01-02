@@ -29,6 +29,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.focal_bow import TOO_CURVED, at_sample_um, is_over, over_the_bow_limit
 from raycrafter.core.found_on_bench import in_one_colour, put_on_bench, with_own_focus
 from raycrafter.core.lens_counts import COUNT_WORDS
 from raycrafter.core.lens_search import Coverage, Found, added_coverage, search
@@ -52,7 +53,6 @@ from raycrafter.core.scan_lens_growth import (
 )
 from raycrafter.core.scan_lens_measures import (
     field_at_a_glance,
-    measure_scan,
     refocus_evenly,
     scan_measures,
 )
@@ -78,6 +78,7 @@ from raycrafter.core.scan_lens_task import ScanTask, polish
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
     TOGETHER_LISTED,
+    AdviceFor,
     BestSoFar,
     StepShares,
     advise_designs,
@@ -104,6 +105,7 @@ from raycrafter.core.searched_design import (
     Stopped,
     build_bought_lens,
     build_design,
+    measure_as_asked,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import (
@@ -148,6 +150,7 @@ from raycrafter.core.tube_lens_search import (
     rms_error_waves,
     with_coated,
 )
+from raycrafter.core.work_sharing import between_cores
 from raycrafter.lenscatalog import whitebox
 from raycrafter.lenscatalog.catalog import (
     ACHROMATIC_TRIPLETS,
@@ -230,6 +233,9 @@ def _task(request: ScanLensRequest, lenses: OrientedLenses) -> ScanTask:
         scan_error_limit_percent=request.scan_error_limit_percent,
         mounting_loss_weight=MOUNTING_LOSS_WEIGHT if request.as_built else 0.0,
         mount=request.build_limits.mount,
+        largest_bow_mm=(
+            np.inf if request.largest_bow_um is None else request.largest_bow_um / at_sample_um(1.0)
+        ),
     )
 
 
@@ -315,7 +321,7 @@ def _measured(
         candidate.focus_mm,
     )
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     return ScanDesign(
         kind=kind,
         name=_name(candidate.parts),
@@ -368,6 +374,8 @@ def _why_no_scan_lens(design: ScanDesign, request: ScanLensRequest) -> str:
     error = scan.f_theta_percent if request.scan_law == "f-theta" else scan.f_tan_theta_percent
     if over(error, request.scan_error_limit_percent):
         return f"the spot is too far from {request.scan_law}"
+    if is_over(design.bow_um, request.largest_bow_um):
+        return TOO_CURVED
     return ""
 
 
@@ -481,7 +489,7 @@ def _set_up_bought(
     light, room = _light(request), request.least_mirror_room_mm
     makers_mm = whitebox.scan_mirror_distance_mm(entry.part_number) or room
     state, mirror_mm, notes = _best_mirror(entry, makers_mm, request, catalog)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     # A black box used beyond what it was fitted for says so, for each field by its number
     notes += dict.fromkeys(each.split(": ", 1)[-1] for each in measures.warnings)
     if measures.light_through < 0.999:
@@ -511,6 +519,8 @@ def _set_up_bought(
     )
     space = space_and_pulse(state, request)
     notes += compared_notes(space, request)
+    bow_um = None if measures.bow_mm is None else at_sample_um(measures.bow_mm)
+    notes += over_the_bow_limit(bow_um, request.largest_bow_um)
     return ScanDesign(
         kind=BOUGHT,
         name=entry.part_number,
@@ -571,7 +581,7 @@ def _best_mirror(
 def _at_angle(state: OpticalState, light: Light, catalog: LensCatalog) -> AtAngle:
     """A design set up for ``light``, on the flat plane that is best for it, in brief."""
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     return AtAngle(light.field_deg, measures.strehl, measures.light_through)
 
 
@@ -791,7 +801,7 @@ def put_scan_lens_on_bench(design: FoundDesign, request: ScanLensRequest) -> Non
     """``put_on_bench``. Where the focus is set for each wavelength, the bench that opens has the
     middle one, and its focus; the fixed beams beside it have them all, on one image plane."""
     light = _light(request)
-    put_on_bench(design, light, request.scanner)
+    put_on_bench(design, light, request.scanner, mirror_width_mm=request.mirror_width_mm)
     if not request.one_at_a_time or design.state is None:
         return
     judged, every_colour = design.state, design.on_bench
@@ -799,7 +809,7 @@ def put_scan_lens_on_bench(design: FoundDesign, request: ScanLensRequest) -> Non
     try:
         in_middle = _light(replace(request, wavelengths_nm=(middle_nm,)))
         refocus_evenly(design.state, in_middle)
-        put_on_bench(design, in_middle, request.scanner)
+        put_on_bench(design, in_middle, request.scanner, mirror_width_mm=request.mirror_width_mm)
     finally:
         design.state = judged
     if len(design.on_bench) > 1:  # else the scanner cannot be shown, and all are in one focus
@@ -863,6 +873,7 @@ def shares_of(request: ScanLensRequest) -> StepShares:
     return step_shares(request, built=0.3, searched=0.8, weights=STAGE_WEIGHTS, adjust=0.12)
 
 
+@between_cores()
 def find_scan_lenses(
     request: ScanLensRequest,
     catalog: LensCatalog | None = None,
@@ -1065,7 +1076,7 @@ def find_scan_lenses(
     if not stopped:
         stopped = advise_designs(
             designs,
-            lambda design, tell, stop: advice_for_image(design, request, tell, stop),
+            AdviceFor(advice_for_image, request),
             (request.as_built, request.adjustments),
             covered,
             lambda fraction, text: report(1.0 - shares.adjust * (1.0 - fraction), text),

@@ -266,7 +266,11 @@ def test_through_the_link_as_an_agent_reads_it(examples, application, tmp_path):
     window.choose(forms.TUBE_LENS)
     window.start()
     window.finish_now()
-    main = next(each for each in application.topLevelWidgets() if isinstance(each, MainWindow))
+    main = next(  # the one with this search window: another test may have left its own
+        each
+        for each in application.topLevelWidgets()
+        if isinstance(each, MainWindow) and each.lens_searches.search_window is window
+    )
     link = AgentLink(main, tmp_path / "link.json")
     link.start()
     server = build_server(OpticalModel(empty=True), LinkClient(tmp_path / "link.json"))

@@ -880,3 +880,20 @@ W: the last ray through is up to a step short of the edge: f/6.911 for 14 x 12 m
 N: a cut round beam's f-number takes 1 to 1.5 ms more (a summary +10 %), a rectangle's 2.5 (+7 %); a tilted mirror's bench is quicker, as the trace without its mirrors was not used.
 D: whether a mirror or a rectangle cuts anything is judged by where the light ends on the lines, not by which rays are stopped; nothing is compared (no second system built) where no ray is lost. With a tilted plate on the bench any cut light is measured on the lines.
 W: a square just inside a round rim stops no ray that the rim lets through: 0.82 mm in 1 mm read 0.82 (exact 0.906), 14.8 in 15 mm 14.80 (14.97). A 25.4 mm window at 60 deg read 12.8 mm in a 20 mm beam, or 20 mm uncut turned the other way; now 16.6 for both.
+
+### 270102 A map over a scan has its own even grid, and covers both signs of each angle (#645, Rob)
+D: 5 x 5 by default, 9 x 9 as an option, from one end of each scan to the other; the value written in each cell; the Strehl ratio's colours always 0 to 1, cells at 0.8 or more marked.
+W: the curve follows one line of the scan, from 0 up, and Rob read one line's value as another's. Some scan patterns are only lines and corners, so the design's fields make no grid.
+D: light is good in both maps (the RMS's colours are turned round); a cut beam is a missing corner, as the curve's hollow marker has no place on a coloured cell; 0.7996 is written 0.79. Chosen by the worker; Rob has not been asked.
+
+### 270102 Simulated images of a scan: every depth is the focal plane in turn, and each scan point has its own focus (#649)
+D: brightness goes by the correlation of a whole block of sample with itself, not with one focal plane, averaged over the block's quarter turns and mirror images. Rob approved the issue (samples, panel, own foci); this refinement is the worker's.
+W: one plane cuts too few structures: with another seed a corner of the axons' map moved by up to 2 points, now 0.3 (all samples: under 1). The map is then of the sample in general, and a picture's own mean differs from it by up to 3 points.
+
+### 270102 One answer wherever a thing is asked (review before the merge into main)
+D: a wave too coarse at its brightest focus is traced finer (`FocusedPoint.needs_more_rays`). W: the Strehl ratio at the focus of the smallest RMS was kept without a word, 0.080 for 0.113 (scan engine, 10 deg).
+D: the focus that wavelengths share (`own_focus.sharing_focus`) holds in the PSF's title and the comparison's spot too, not only in the curves and the tolerance analysis.
+D: an unmarked objective of real lenses is known by the liquid it focuses into (`focal_bow._unmarked_objective`). X: by the parallel light it gets, as an ideal one is: a scan lens behind a relay gets that too, and its bow then read 134 times too large. W: the Diesel2p's bow of 15 um read 0.1.
+D: a lens swap's builds are judged on one flat plane, as its spots are. N: whether a swap on a scanning bench should leave curvature out altogether is open.
+D: a part in one housing can be centred in "What to make adjustable", by its body's key.
+X: reading an older file's `tilt_deg` as the mirrors' angle: a file of today with the default angle looks the same. It is in the changelog.

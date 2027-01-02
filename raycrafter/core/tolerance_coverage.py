@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from raycrafter.core.assembly_errors import bodies_toleranced, body_name
+from raycrafter.core.assembly_errors import bodies_toleranced, body_name, sealed_bodies
+from raycrafter.core.instruments import instrument_of, kind_of
 from raycrafter.core.perturbation import SOURCE_INDEX
 from raycrafter.core.return_pass import layout
 from raycrafter.core.state import (
@@ -48,6 +49,7 @@ from raycrafter.core.tolerances import (
 EXCLUDED = "left out of this analysis"
 SET_TO_ZERO = "its tolerance is set to 0"
 SHIMMED = "adjusted at assembly"
+NO_ERROR_LEFT = "every error it could have was left out or set to 0"
 STOP_IN_A_BODY = "it was left in its place while its assembly was moved as one body"
 STOP_ONLY = "not moved, although a stop off centre changes which light is used"
 CAGE_CUBE = "a cage cube is not moved"
@@ -122,7 +124,8 @@ def checked_parts(
     state: OpticalState, terms: list[ErrorTerm], shimmed_gaps: list[int]
 ) -> list[CheckedPart]:
     """Every part of the design with what was tried on it: the source, then the elements in order. A
-    part met twice by light sent back is listed once.
+    part met twice by light sent back is listed once, and so is one in a housing of its own
+    (``sealed_parts``), under the key of its errors as one body.
 
     Parameters
     ----------
@@ -149,10 +152,16 @@ def checked_parts(
         )
     ]
     places = layout(state)
+    sealed = sealed_bodies(state)
+    in_sealed = {index for members in sealed.values() for index in members}
     in_bodies = list(bodies_toleranced(state).values())
     body_of_first = {members[0]: body for body, members in bodies_toleranced(state).items()}
     for index, element in enumerate(state.elements):
-        if (body := body_of_first.get(index)) is not None:
+        if (body := body_of_first.get(index)) in sealed:
+            parts.append(_sealed_part(state, body, sealed[body], tried, shimmed_gaps))
+        if index in in_sealed:
+            continue
+        if body is not None:
             errors = tried.get(body, {})
             left_out = _not_tried(state, body_tolerances(state, body), errors)
             name = f"{body_name(state, body)}, as one body"
@@ -177,6 +186,24 @@ def checked_parts(
             )
         )
     return parts
+
+
+def _sealed_part(
+    state: OpticalState,
+    body: int,
+    members: list[int],
+    tried: dict[int, dict[str, float]],
+    shimmed_gaps: list[int],
+) -> CheckedPart:
+    """A part in one housing (``sealed_parts``), listed once, with the gap behind it."""
+    moved = tried.get(body, {})
+    errors = {**moved, **tried.get(members[-1], {})}
+    left_out = _not_tried(state, body_tolerances(state, body), errors)
+    if members[-1] in shimmed_gaps:
+        left_out["gap_mm"] = SHIMMED
+    kind = kind_of(instrument_of(state, members[0]).kind).title
+    reason = "" if moved else NO_ERROR_LEFT
+    return CheckedPart(body, body_name(state, body), kind, True, errors, left_out, reason)
 
 
 def part_kind(element: AnyElement) -> str:
@@ -233,7 +260,7 @@ def _reason(element: AnyElement, in_body: bool = False) -> str:
     if isinstance(element, PlacedLens) and is_beam_splitter_cube(element):
         return CUBE_BASIS
     if isinstance(element, PlacedLens | PlacedMirror):
-        return "every error it could have was left out or set to 0"
+        return NO_ERROR_LEFT
     if isinstance(element, PlacedAperture | PlacedObstruction):
         return STOP_IN_A_BODY if in_body else STOP_ONLY
     return CAGE_CUBE

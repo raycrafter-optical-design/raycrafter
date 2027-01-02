@@ -5,7 +5,7 @@ the cards and descriptions that ``html_report.build_report_html`` puts together.
 from __future__ import annotations
 
 import html
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from matplotlib.figure import Figure
@@ -14,7 +14,8 @@ from raycrafter.core.analysis import DetectorLight, StopSetValues
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.beam_crossing import BeamCrossingResult
 from raycrafter.core.distortion import DistortionResult
-from raycrafter.core.element_drawing import black_box_side_text
+from raycrafter.core.element_drawing import black_box_side_text, objective_side_text
+from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult, RmsVsFieldResult
 from raycrafter.core.focal_rays import compute_focal_rays
 from raycrafter.core.fold_path import image_orientation_text
@@ -24,34 +25,34 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.core.plot_geometry import (
     back_aperture_text,
     colour_spot_text,
-    detector_fraction_text,
     distortion_current_value,
     distortion_title,
-    field_name,
     field_of_view_text,
     field_position_text,
     focal_shift_text,
-    image_point_text,
     power_text,
     psf_text,
     unaimable_sweep_text,
     vignetting_notes,
     vignetting_text,
 )
+from raycrafter.core.scan_map import compute_scan_map_both_ways, scan_map_reason
 from raycrafter.core.scanners import has_scanners
 from raycrafter.core.state import (
     AnyElement,
     AnyField,
+    BeamField,
     ObjectPoint,
     OpticalState,
     PlacedLens,
 )
-from raycrafter.core.two_photon import light_text, missing_text, spot_text
+from raycrafter.core.two_photon import fill_text, light_text, missing_text, spot_text
 from raycrafter.core.vignetting import VignettingResult
 from raycrafter.report import (
     chart_specs,
     figures,
     footprint_figures,
+    two_photon_images_report,
 )
 from raycrafter.report.crossing_report import crossing_body
 from raycrafter.report.phantom_report import detector_notes_html
@@ -60,12 +61,25 @@ from raycrafter.report.polychromatic_figures import (
     draw_colour_spot,
     draw_focal_shift,
 )
+from raycrafter.report.scan_fields import (
+    beam_groups,
+    extreme_shares_html,
+    field_label,
+    label_with_position,
+    scan_summary_text,
+    swept_beam_text,
+    swung_text,
+    with_labels,
+)
+from raycrafter.report.scan_map_report import marks_text, scan_map_html
 from raycrafter.report.two_photon_figures import draw_two_photon_scan, draw_two_photon_spot
 from raycrafter.report.wavefront_figures import (
     draw_light_sheet,
     draw_psf,
     draw_wavefront_vs_field,
 )
+
+FOCAL_RAYS_SIZE = (9.6, 3.9)  # inches: low and wide, as its card beside the through-focus plot
 
 
 def with_orientation(state: OpticalState, subtitle_html: str) -> str:
@@ -129,7 +143,7 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
             "psf",
             "Light sheet",
             "",
-            html.escape(sheet.summary_text()),
+            html.escape(with_labels(model.state, sheet.summary_text())),
             lambda: figures.figure_to_inline_svg(draw_light_sheet(sheet)),
             "span-3",
         )
@@ -139,24 +153,44 @@ def wavefront_cards(model: OpticalModel, psf, sweep) -> list[str]:
             "wavefront_vs_field",
             "Strehl ratio and wavefront error against field angle",
             sweep.unavailable_reason,
-            f"Field {sweep.field_index} swung{against}",
+            f"{html.escape(swung_text(model.state, sweep.field_index))}{against}",
             lambda: (
                 chart_specs.wavefront_vs_field_html(sweep, lambda: draw_wavefront_vs_field(sweep))
                 + figures.notes_html(sweep.notes)
             ),
             "span-3",
         ),
+        scan_map_card(model),
     ]
 
 
-def two_photon_cards(model: OpticalModel) -> list[str]:
-    """The cards of the two-photon spot and of its size across the scan (#595): none for light of
-    too short a wavelength, or with no focus; the second only for a design with light at several
-    angles, as it takes a few seconds."""
+def scan_map_card(model: OpticalModel) -> str:
+    """The map of the Strehl ratio and wavefront error over a scan (#645); "" unless the design
+    scans in two directions."""
+    if scan_map_reason(model.evaluated_state()):
+        return ""
+    result, other = compute_scan_map_both_ways(model.state)
+    shown = [each for each in (result, other) if each and not each.unavailable_reason]
+    marks = max((marks_text(each) for each in shown), key=len, default="")
+    return analysis_card_html(
+        "scan_map",
+        "Quality over the scan",
+        result.unavailable_reason,
+        " &middot; ".join(html.escape(each) for each in ("The whole scan", marks) if each),
+        lambda: scan_map_html(result, other),
+        "span-6",
+    )
+
+
+def two_photon_cards(model: OpticalModel, late: bool = False) -> list[str]:
+    """The cards of the two-photon spot, of its size across the scan (#595) and of simulated images over
+    it (#649): none for light of too short a wavelength, or with no focus; the second only for a
+    design with light at several angles, as it takes a few seconds, and the third for one that
+    scans in two directions. ``late``: the third is worked out later (``late_panel``)."""
     spot = model.compute_two_photon_spot()
     if spot.unavailable_reason:
         return []
-    words = [spot_text(spot), light_text(spot), spot.included]
+    words = [spot_text(spot), light_text(spot), fill_text(spot), spot.included]
     cards = [
         analysis_card_html(
             "two_photon",
@@ -172,7 +206,7 @@ def two_photon_cards(model: OpticalModel) -> list[str]:
     ]
     if len(model.state.fields) > 1 or has_scanners(model.state):
         scan = model.compute_two_photon_scan()
-        swung = f"Field {scan.field_index} swung"
+        swung = swung_text(model.state, scan.field_index)
         cards.append(
             analysis_card_html(
                 "two_photon_scan",
@@ -181,6 +215,19 @@ def two_photon_cards(model: OpticalModel) -> list[str]:
                 html.escape(". ".join(filter(None, [swung, missing_text(scan)]))),
                 lambda: figures.figure_to_inline_svg(draw_two_photon_scan(scan)),
                 "span-3",
+            )
+        )
+    key = two_photon_images_report.late_key(model)
+    if key:
+        cards.append(
+            card_html(
+                two_photon_images_report.CARD_KEY,
+                two_photon_images_report.TITLE,
+                two_photon_images_report.SUBTITLE.format(wavelength=spot.wavelength_nm),
+                two_photon_images_report.pending_html(key)
+                if late
+                else two_photon_images_report.images_card_body(model),
+                "span-6",
             )
         )
     return cards
@@ -194,7 +241,7 @@ def colour_cards(model: OpticalModel) -> list[str]:
     spot = model.compute_polychromatic_spot()
     mtf = model.compute_polychromatic_mtf()
     shift = model.compute_focal_shift()
-    mtf_subtitle = f"Field {mtf.field_index} at every wavelength"
+    mtf_subtitle = f"{field_label(model.state, mtf.field_index)} at every wavelength"
     cards: list[tuple[str, str, Any, str, Callable[[Any], Figure]]] = [
         ("colour_spot", "Spot at all wavelengths", spot, colour_spot_text(spot), draw_colour_spot),
         (
@@ -254,10 +301,10 @@ def spot_card(
     )
 
 
-def crossing_card(result: BeamCrossingResult) -> str:
+def crossing_card(state: OpticalState, result: BeamCrossingResult) -> str:
     """The card on where scanned beams cross."""
     subtitle = (
-        f"{field_name(result.field_index)}'s beam scanned from 0 to "
+        f"{html.escape(swept_beam_text(state, result.field_index))} from 0 to "
         f"{result.angles_deg[-1]:g}&deg;. Each line follows the centre of the beam at one angle."
     )
     card = card_html(
@@ -289,10 +336,12 @@ def element_html(element: AnyElement) -> str:
     A name the user gave is followed by the usual one, e.g. "Scan lens (ACT508-200-A)".
     """
     flipped = isinstance(element, PlacedLens) and element.flipped
-    notes = f" ({element.usual_name})" if element.label else ""
+    notes = f" ({html.escape(element.usual_name)})" if element.label else ""
     if isinstance(element, PlacedLens) and element.is_black_box:
         # a box turned round says which side faces the light (#299)
         notes += f" ({black_box_side_text(element)})" if flipped else ""
+    elif isinstance(element, PlacedLens) and element.is_objective:
+        notes += f" ({objective_side_text(element)})" if flipped else ""
     else:
         notes += " (flipped)" if flipped else ""
     notes += " (stop)" if element.is_stop else ""
@@ -322,43 +371,64 @@ def field_html(
             assert stop_values.offset_mm is not None  # a beam's
             width = f"{stop_values.diameter_mm:.2f} mm wide (set by the stop)"
             offset_mm = round(stop_values.offset_mm, 2) + 0.0  # + 0.0: never "-0"
-        angle = f"{light.angle_deg:+.1f}°"
-        if light.angle_x_deg != 0.0:
-            angle = f"y {angle}, x {light.angle_x_deg:+.1f}°"
         text = (
             f"{field_name(field_index)}: {width} "
-            f"{vergence_words(light.vergence_dioptres)} at {angle}, "
-            f"{light.wavelength_nm:g} nm"
+            f"{vergence_words(light.vergence_dioptres)} at {_beam_angle_text(light)}, "
+            f"{light.wavelength_nm:g} nm{_beam_extras_text(light, offset_mm, stop_values)}"
         )
-        if offset_mm != 0.0:
-            text += f", offset {offset_mm:+g} mm"
-        if light.offset_x_mm != 0.0:
-            text += f", offset in x {light.offset_x_mm:+g} mm"
-        if light.round_across_beam and stop_values is None:
-            text += ", width measured across the beam"
     return f'<span style="color:{colour}">{html.escape(text)}</span>'
+
+
+def _beam_angle_text(light: BeamField) -> str:
+    angle = f"{light.angle_deg:+.1f}°"
+    return angle if light.angle_x_deg == 0.0 else f"y {angle}, x {light.angle_x_deg:+.1f}°"
+
+
+def _beam_extras_text(
+    light: BeamField, offset_mm: float, stop_values: StopSetValues | None = None
+) -> str:
+    """What else there is to say of a beam, after its width, angle and wavelength."""
+    text = ""
+    if offset_mm != 0.0:
+        text += f", offset {offset_mm:+g} mm"
+    if light.offset_x_mm != 0.0:
+        text += f", offset in x {light.offset_x_mm:+g} mm"
+    if light.round_across_beam and stop_values is None:
+        text += ", width measured across the beam"
+    return text
+
+
+def scanned_light_html(state: OpticalState, stop_values: Sequence[StopSetValues | None]) -> str:
+    """The light of a bench that scans, in a line: each beam once, then the scan, e.g. "3.96 mm
+    collimated beam, 900 nm; X scan ±10°, Y scan ±10°, 25 scan points"."""
+    beams = []
+    for group in beam_groups(state):
+        light = state.fields[group[0]]
+        assert isinstance(light, BeamField)  # a scanner scans beams only
+        width = f"{light.diameter_mm:g} mm"
+        if stop_values[group[0]] is not None:
+            width = "stop-filling"  # its width differs from one scan point to the next
+        text = f"{width} {vergence_words(light.vergence_dioptres)} beam"
+        if light.angle_deg != 0.0 or light.angle_x_deg != 0.0:
+            text += f" at {_beam_angle_text(light)}"
+        text += f", {light.wavelength_nm:g} nm"
+        beams.append(text + _beam_extras_text(light, light.offset_mm, stop_values[group[0]]))
+    return html.escape("; ".join([*beams, scan_summary_text(state)]))
 
 
 def field_sweep_cards(
     state: OpticalState,
     footprint: FootprintResult,
     rms_vs_field: RmsVsFieldResult,
-    colours: list[str],
 ) -> list[str]:
     """The field of view and RMS-against-field cards; a card whose analysis has no data is left
     out, not drawn empty (Rob 261206)."""
     cards: list[str] = []
-    swung_name = field_name(footprint.field_index)
-    chief_points = [
-        f'<span style="color:{colours[index]}">{field_name(index)}: '
-        f"{html.escape(image_point_text(*point))}</span>"
-        for index, point in enumerate(footprint.field_chief_ray_points)
-    ]
-    footprint_notes = [
-        html.escape(f"Field of view: {field_of_view_text(footprint)} ({swung_name} swung)"),
-        *chief_points,
-    ]
-    rms_notes = [html.escape(f"{swung_name} swung, on the image plane")]
+    swung = swung_text(state, footprint.field_index)
+    footprint_notes = [html.escape(f"{field_of_view_text(footprint)} ({swung})")]
+    rms_notes = [html.escape(f"{swung}, on the image plane")]
+    if rms_vs_field.sheet is not None and rms_vs_field.sheet.note:
+        rms_notes = [html.escape(f"{swung}. {rms_vs_field.sheet.text}")]
     if rms_vs_field.vignetted.any():
         rms_notes.append("hollow markers: some light is cut off")
     for notes, result in ((footprint_notes, footprint), (rms_notes, rms_vs_field)):
@@ -397,10 +467,11 @@ def scan_cards(
     """The back aperture, beam centre on it and power against scan angle cards, where they apply."""
     cards: list[str] = []
     if back_aperture_index(state) is not None:
-        inside = " &middot; ".join(
-            f'<span style="color:{colours[index]}">{field_name(index)}: '
-            f"{html.escape(detector_fraction_text(footprint.fraction_inside))} inside</span>"
-            for index, footprint in enumerate(back_aperture.field_footprints)
+        inside = extreme_shares_html(
+            state,
+            [footprint.fraction_inside for footprint in back_aperture.field_footprints],
+            colours,
+            " inside",
         )
         walk_notes = [html.escape(back_aperture_text(back_aperture))]
         warning = unaimable_sweep_text(back_aperture.unaimable_angles_deg)
@@ -432,7 +503,7 @@ def scan_cards(
                 "Power against scan angle",
                 html.escape(power_text(back_aperture)),
                 figures.figure_to_inline_svg(figures.draw_pupil_power(back_aperture)),
-                "span-6",
+                "span-3",
             )
         )
     return cards
@@ -475,11 +546,7 @@ def detector_card(
     """The detector card: the share of each field's light on it, or with a phantom (whose photons
     could not be followed onto the detector) the ballistic rays only."""
     assert state.detector is not None
-    shares = " &middot; ".join(
-        f'<span style="color:{colours[index]}">{field_name(index)}: '
-        f"{html.escape(detector_fraction_text(light.fraction))}</span>"
-        for index, light in enumerate(detector_light)
-    )
+    shares = extreme_shares_html(state, [light.fraction for light in detector_light], colours)
     shown = "unscattered rays only" if with_phantom else f"light on it: {shares}"
     return card_html(
         "detector",
@@ -506,7 +573,7 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
                     lambda: figures.draw_vignetting(vignetting),
                 )
                 + figures.notes_html(vignetting_notes(vignetting)),
-                "span-6",
+                "span-3",
             )
         )
 
@@ -516,9 +583,10 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
             card_html(
                 "focal_rays",
                 "Rays at focus",
-                "The selected field near the image plane, at every wavelength of the design",
+                f"{html.escape(label_with_position(state, state.selected_field_index))}, near the "
+                "image plane, at every wavelength of the design",
                 figures.figure_to_inline_svg(
-                    figures.draw_focal_rays(focal, figures.focus_label(state, focal))
+                    figures.draw_focal_rays(focal, "", size=FOCAL_RAYS_SIZE)
                 ),
                 "span-3",
             )
@@ -532,7 +600,7 @@ def illumination_cards(model: OpticalModel, vignetting: VignettingResult) -> lis
                 "Footprint diagram",
                 with_orientation(state, html.escape(headline_text(diagram))),
                 figures.figure_to_inline_svg(
-                    footprint_figures.draw_footprint_diagram(state, diagram)
+                    footprint_figures.draw_footprint_diagram(state, diagram, plot_only=True)
                 ),
                 "span-3",
             )

@@ -16,9 +16,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from raycrafter.core.own_focus import ignores_field_curvature
+
 if TYPE_CHECKING:
     from raycrafter.api import FieldInfo
-    from raycrafter.core.state import LightGuide, OpticalState
+from raycrafter.core.state import LightGuide, OpticalState
 
 
 class FieldMethods:
@@ -257,6 +259,34 @@ class FieldMethods:
         """
         self._call("set_colour_rule", rule=str(rule))
         return self.fields
+
+    @property
+    def ignores_field_curvature(self) -> bool:
+        """Whether every point of the field is judged at its own best focus, so that field
+        curvature and tilt do not count as blur (see ``set_ignore_field_curvature``)."""
+        return ignores_field_curvature(self._state())
+
+    def set_ignore_field_curvature(self, ignore: bool | None = None) -> bool:
+        """Choose whether field curvature and tilt of the focal plane count as blur, and return
+        what now holds.
+
+        Parameters
+        ----------
+        ignore : bool or None
+            True: every point is judged at its own best focus, as when thick tissue is scanned.
+            False: all on one flat plane, as on a camera. None (a new bench): True where a mirror
+            scans, else False. Astigmatism counts either way.
+
+        Example
+        -------
+        >>> bench = Bench()
+        >>> bench.ignores_field_curvature
+        False
+        >>> bench.set_ignore_field_curvature(True)
+        True
+        """
+        self._call("set_ignore_field_curvature", ignore=ignore)
+        return self.ignores_field_curvature
 
     @property
     def beam_profile(self) -> str:

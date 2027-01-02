@@ -10,10 +10,10 @@ in the order the light meets them; the optical angle, twice the mirror's turn).
 the bench does its work.)
 So an analysis "against field" is one against scan angle.
 
-Lists and legends name a scanner by its element name (``scan_label``): never x and y, which
-depend on the view. One scanner is the design's **fast axis** (``fast_number``): the one that
-sweeps and plots against scan angle turn; the user may choose it, else rules do
-(``automatic_fast_number``). A mirror of a catalogue scanner (``MirrorScan.part``,
+Lists and titles name a field by its scan angles, x and y being the directions in which the
+scanners move the beam (``field_names``, #645). One scanner is the design's **fast axis**
+(``fast_number``): the one that sweeps and plots against scan angle turn; the user may choose it,
+else rules do (``automatic_fast_number``). A mirror of a catalogue scanner (``MirrorScan.part``,
 ``scanner_parts``) is bound by its part: it cannot scan beyond the part's maximum angle
 (``check_part_limit``) nor stop scanning.
 
@@ -911,19 +911,6 @@ def fields_sharing(state: OpticalState, field_index: int, attribute: str) -> lis
     if attribute == "wavelength_nm":
         return [light for light in state.fields if light.wavelength_nm == chosen.wavelength_nm]
     return [light for light in state.fields if _position(light) == _position(chosen)]
-
-
-def scan_label(state: OpticalState, light: AnyField) -> str:
-    """The field's scan angles for lists and legends, each named by its mirror's element name,
-    e.g. "scan QS7X-AG 2.5°, GVS011 -5°" (one angle per scanner, in the order the light meets
-    them); "" without scanners."""
-    mirrors = scanning_mirrors(state)
-    if not mirrors:
-        return ""
-    return "scan " + ", ".join(
-        f"{mirrors[number].name + ' ' if number < len(mirrors) else ''}{angle:g}\N{DEGREE SIGN}"
-        for number, angle in enumerate(light.scan_angles_deg)
-    )
 
 
 def is_scanned(state: OpticalState, light: AnyField) -> bool:

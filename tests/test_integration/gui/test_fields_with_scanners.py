@@ -109,9 +109,11 @@ def bar_geometries(settings) -> dict[str, tuple]:
     return found
 
 
-def test_the_context_bar_swaps_angle_and_offset_for_the_wavelength_and_nothing_moves(
+def test_the_context_bar_swaps_angle_and_offset_for_the_wavelength_and_stays_as_wide(
     window, application
 ):
+    """The drop-down takes the room its longer names need (#645) from the slot of the angle and
+    offset: what is right of them stays, and so does everything as a field is picked."""
     window.tools.escape()
     window.resize(1150, 700)
     settings = window.context_bar.field_settings
@@ -123,7 +125,15 @@ def test_the_context_bar_swaps_angle_and_offset_for_the_wavelength_and_nothing_m
     place_scanner(window)
     settings.refresh()
     application.processEvents()
-    assert bar_geometries(settings) == before
+    scanning = bar_geometries(settings)
+    (x, _y, width_px, _h), (x_before, _y, width_before_px, _h) = scanning["slot"], before["slot"]
+    assert x + width_px == x_before + width_before_px
+    assert scanning["field"][2] > before["field"][2]
+    for row in range(settings.field_box.count()):
+        settings._on_field_chosen(row)
+        application.processEvents()
+        assert bar_geometries(settings) == scanning
+    settings._on_field_chosen(1)
     # No angle or offset at all, not even greyed out; a wavelength box in their place.
     assert not settings.sliders["angle_deg"].isVisibleTo(settings)
     assert not settings.sliders["offset_mm"].isVisibleTo(settings)

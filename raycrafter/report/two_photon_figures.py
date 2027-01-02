@@ -12,7 +12,7 @@ from raycrafter.core.two_photon import TwoPhotonScan, TwoPhotonSpot, figure_text
 from raycrafter.report.figures import not_applicable_figure, style_axes
 
 SPOT_FIGURE_SIZE = (7.0, 5.0)  # inches
-SCAN_FIGURE_SIZE = (6.4, 5.6)
+SCAN_FIGURE_SIZE = (5.4, 5.2)
 # Of the spot's figure, in inches: the margins of its pictures, and the table's columns
 SPOT_LEFT, SPOT_RIGHT, SPOT_TOP, SPOT_BOTTOM = 0.65, 0.12, 0.12, 0.55
 WIDEST_SPOT_PICTURE = 2.2  # inches: beyond it there is no room for the table

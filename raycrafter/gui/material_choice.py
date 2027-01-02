@@ -58,9 +58,13 @@ class MaterialChoice(QWidget):
     -------
     material_changed(str)
         The user chose a material, or changed a custom one: its name.
+    custom_shown(bool)
+        The custom material's boxes are about to appear (True) or have gone (False): for the
+        page to make room in the first case and take it back in the second.
     """
 
     material_changed = pyqtSignal(str)
+    custom_shown = pyqtSignal(bool)
 
     def __init__(
         self, materials: tuple[NamedMaterial, ...], tooltip: str, compact: bool = False
@@ -187,10 +191,22 @@ class MaterialChoice(QWidget):
         self._show_custom_boxes(self.material_box.currentData() == CUSTOM)
 
     def _show_custom_boxes(self, shown: bool) -> None:
+        # Showing a box lays the whole bar out at once. So make room first and take it back
+        # last: a page too wide even for a moment goes behind the bar's >> button and back,
+        # which takes the keyboard from the drop-down just used (#640).
+        if shown:
+            self._make_room(True)
         for widget in self.custom_widgets:
             widget.setVisible(shown)
+        if not shown:
+            self._make_room(False)
+
+    def _make_room(self, for_custom: bool) -> None:
+        """Narrow or widen what makes room for the custom material's boxes."""
         if self.compact:
-            self.material_box.setFixedWidth(CUSTOM_BOX_WIDTH_PX if shown else self.box_width_px)
+            width_px = CUSTOM_BOX_WIDTH_PX if for_custom else self.box_width_px
+            self.material_box.setFixedWidth(width_px)
+        self.custom_shown.emit(for_custom)
 
     def _show_note(self) -> None:
         note = material_note(self.material())

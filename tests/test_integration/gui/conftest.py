@@ -2,15 +2,23 @@
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
+if sys.platform == "darwin":
+    # Qt's pretend screen is 800 px wide, so windows open too narrow for the Mac's context bar,
+    # which has larger text and room for the window buttons, and its last controls are hidden.
+    # On Linux the bar fits, and GitHub's tests set the plain "offscreen" themselves.
+    screen_file = Path(__file__).with_name("offscreen_screen.json")
+    os.environ.setdefault("QT_QPA_PLATFORM", f"offscreen:configfile={screen_file}")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if sys.platform == "win32":
     # Off screen, Qt does not ask Windows for its fonts. Without any, all text is measured wrong.
     windows_folder = os.environ.get("SystemRoot", r"C:\Windows")
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(windows_folder, "Fonts"))
 
+from PyQt6 import sip  # noqa: E402
 from PyQt6.QtCore import QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
@@ -28,8 +36,17 @@ from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 @pytest.fixture(scope="module")
 def application():
-    """One QApplication for all GUI tests (Qt allows only one per process)."""
-    return QApplication.instance() or QApplication([])
+    """One QApplication for the GUI tests of a file (Qt allows only one at a time).
+
+    It is destroyed after them, and Qt then frees what the file's windows hold, which are kept as
+    Python objects (``keep_windows_alive``). Only dropping it here is not enough: on Linux something
+    else came to hold it, so that the windows of all files added up to 13 GB in one process, and
+    GitHub's machines stopped without a word.
+    """
+    running = QApplication.instance() or QApplication([])
+    yield running
+    if not sip.isdeleted(running):
+        sip.delete(running)
 
 
 @pytest.fixture(autouse=True)

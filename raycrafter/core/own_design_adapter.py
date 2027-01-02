@@ -64,6 +64,7 @@ from raycrafter.core.state import OpticalState
 from raycrafter.core.strehl_adapter import Reporter
 from raycrafter.core.tube_lens_request import checked
 from raycrafter.core.tube_lens_result import FoundDesign
+from raycrafter.core.work_sharing import between_cores
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class OwnResult:
     versions: list[NamedDesign] = field(default_factory=list)
 
 
+@between_cores()
 def judge(
     search: str,
     values: Values,
@@ -164,7 +166,15 @@ def _judge_relay(
 ) -> OwnResult:
     request = checked_relay(scan_relay_adapter.request_of(values))
     reporter = scan_relay_adapter.reporter_of(request)
-    return _finished(relay_judged(own, request), reporter, built, progress, stop)
+    design = relay_judged(own, request)
+    assert design.state is not None
+    # How well its mirrors are aligned is the user's own, as on the bench (#642)
+    design.state.tolerances = replace(
+        design.state.tolerances,
+        mirror_coarse_tilt_deg=own.bench.tolerances.mirror_coarse_tilt_deg,
+        mirror_fine_tilt_deg=own.bench.tolerances.mirror_fine_tilt_deg,
+    )
+    return _finished(design, reporter, built, progress, stop)
 
 
 def _judge_collimator(

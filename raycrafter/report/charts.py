@@ -31,7 +31,8 @@ class Series:
     """One curve: x and y of its points (a non-finite value breaks the line there).
 
     ``hollow`` marks points drawn as open markers (light cut off there); ``marker`` is one of
-    ``MARKERS`` or "" for a plain line.
+    ``MARKERS`` or "" for a plain line. A ``silent`` curve is not read out under the pointer: a line
+    drawn through points that are a series of their own.
     """
 
     label: str
@@ -42,6 +43,7 @@ class Series:
     width: float = 2.0
     marker: str = ""
     hollow: Sequence[bool] | None = None
+    silent: bool = False
 
 
 @dataclass
@@ -61,7 +63,7 @@ class Chart:
     """The data of one plot (see the module docstring).
 
     ``independent`` is the axis the hover follows: the read-out gives each series at the point
-    nearest the pointer along it. ``aspect`` is height over width.
+    nearest the pointer along it. ``aspect`` is height over width, up to ``max_height_px``.
     """
 
     x_label: str
@@ -72,6 +74,7 @@ class Chart:
     references: list[Reference] = field(default_factory=list)
     independent: str = "x"
     aspect: float = 0.6
+    max_height_px: int = 560
     name: str = "plot"  # the CSV's file name
 
     def to_dict(self) -> dict:
@@ -83,6 +86,7 @@ class Chart:
             "y_range": [_number(value) for value in self.y_range],
             "independent": self.independent,
             "aspect": self.aspect,
+            "max_height": self.max_height_px,
             "name": self.name,
             "series": [
                 {
@@ -94,6 +98,7 @@ class Chart:
                     "width": each.width,
                     "marker": each.marker,
                     "hollow": None if each.hollow is None else [bool(item) for item in each.hollow],
+                    "silent": each.silent,
                 }
                 for each in self.series
             ],

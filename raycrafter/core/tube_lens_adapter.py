@@ -10,14 +10,19 @@ from __future__ import annotations
 from dataclasses import replace
 
 from raycrafter.core.build_limits import FROM_OBJECTIVE
+from raycrafter.core.focal_bow import at_sample_um, bow_words
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import EXACTLY, SearchForm, Values, wavelengths_of
 from raycrafter.core.search_forms import (
     ANY_DISTANCE,
     COLOURS,
     FOCAL_WITHIN,
+    FOR_SCANNING,
     FREE_SPACE,
     TO_LENS_HOW,
+    USED_FOR,
+    must_be_flat,
+    starting_with,
     tube_lens_form,
 )
 from raycrafter.core.search_limits import BEFORE
@@ -51,9 +56,12 @@ READ_WITH_DISTANCES = 40.0  # where the search chooses the distance: several are
 THREES_WORDS = "Every group of three, by quick formulas at a few spacings"
 
 
-def joined_form() -> SearchForm:
-    """The form of the search."""
-    return with_engine_check(tube_lens_form(), lambda values: checked(request_of(values)), "focal")
+def joined_form(for_scanning: bool = False) -> SearchForm:
+    """The form of the search. ``for_scanning``: it starts on a lens for scanning, not for a camera."""
+    form = tube_lens_form()
+    if for_scanning:
+        form = starting_with(form, USED_FOR, FOR_SCANNING)
+    return with_engine_check(form, lambda values: checked(request_of(values)), "focal")
 
 
 def request_of(values: Values) -> TubeLensRequest:
@@ -66,6 +74,7 @@ def request_of(values: Values) -> TubeLensRequest:
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
+        flat_field=must_be_flat(values),
         pupil_distance_mm=nearest_mm,
         farthest_pupil_distance_mm=farthest_mm,
         longest_mm=values["longest"],
@@ -163,10 +172,21 @@ def _facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
         Fact("Focal length", f"{measures.focal_length_mm:.1f} mm", "at the middle colour"),
         Fact("Length", f"{measures.length_mm:.0f} mm", "first glass to camera"),
         Fact("Room behind", f"{measures.room_behind_mm:.0f} mm", "last glass to camera"),
+        *_bow_facts(design, request),
         *_distance_facts(design, request),
         light_lost(design, request.wavelengths_nm),
         *spot_facts(design, len(request.wavelengths_nm) > 1),
     ]
+
+
+def _bow_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:
+    """How far its focal plane bows, for a tube lens used for scanning; nothing for a camera's, whose
+    Strehl ratios count it."""
+    bow_mm = design.measures.bow_mm
+    if request.flat_field or bow_mm is None:
+        return []
+    words = bow_words(at_sample_um(bow_mm, design.measures.focal_length_mm))
+    return [Fact("Focal plane bows by", f"{bow_mm:.2f} mm", words)]
 
 
 def _distance_facts(design: FoundDesign, request: TubeLensRequest) -> list[Fact]:

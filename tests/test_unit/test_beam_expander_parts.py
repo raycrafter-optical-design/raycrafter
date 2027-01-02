@@ -5,8 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from raycrafter import Bench
-from raycrafter.core import beam_expander_parts, instruments, part_focus, parts_list, return_pass
+from raycrafter.core import beam_expander_parts, instruments, part_focus, parts_list
 from raycrafter.core.box_shells import box_shell
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.element_drawing import black_box_stamp
@@ -271,12 +270,3 @@ def test_it_opens_from_a_file_as_it_was_saved(tmp_path):
         whitebox.expander_groups(f"Thorlabs {PART}")
     )
     assert instruments.instrument_of(opened.state, 0).inputs == {"part": PART, "focus_mm": 0.1124}
-
-
-def test_refusals_do_not_ask_to_take_apart_what_cannot_be():
-    bench = Bench(empty=True)
-    bench.set_field(0, diameter_mm=2.0, wavelength_nm=780.0)
-    bench.add_instrument("beam_expander", 30.0, part="GBE05-B")
-    state = bench.state()
-    assert "only once" in return_pass.element_problem(state, state.elements[0])
-    assert "detach" not in return_pass.element_problem(state, state.elements[0])

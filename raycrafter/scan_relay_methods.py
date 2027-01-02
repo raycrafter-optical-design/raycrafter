@@ -37,6 +37,7 @@ class ScanRelayMethods:
         objective_angle_deg: float | None = None,
         next_mirror: str | None = None,
         scanner: str | None = DEFAULT_SCANNER,
+        mirror_width_mm: float | None = None,
         field_deg: float | None = None,
         beam_diameter_mm: float | None = None,
         magnification: float | None = None,
@@ -68,6 +69,8 @@ class ScanRelayMethods:
         adjustments: bool = True,
         beam_profile: str = "gaussian",
         build_errors: Mapping[str, float | str] | None = None,
+        flat_field: bool = False,
+        largest_bow_um: float | None = None,
         save_folder: str | Path | None = None,
         progress: Callable[[float, str], None] | None = None,
         stop: Callable[[], bool] | None = None,
@@ -78,7 +81,7 @@ class ScanRelayMethods:
         What one lens does wrong the other can undo, so only the light that arrives at the
         objective is judged, and the result says what that gains at most over a scan lens and a
         tube lens found apart, each by a quicker search than ``find_scan_lens`` and
-        ``find_tube_lens``. It takes 20 to 40 minutes, up to 70 with ``any_coating``, nearly all of it
+        ``find_tube_lens``. It takes 6 to 40 minutes, up to 70 with ``any_coating``, nearly all of it
         the search: ``as_built=False`` saves a few. The bench is neither used nor changed.
 
         Parameters
@@ -96,6 +99,9 @@ class ScanRelayMethods:
             the room in front of its middle (18 mm if left out).
         scanner : str or None
             Of ``list_scanners()``, for its largest scan angle. None: give ``field_deg``.
+        mirror_width_mm : float, optional
+            With ``scanner=None``: the width of its mirror as the beam sees it, at 45 degrees. It cuts
+            the edge of a Gaussian beam. Left out, nothing is cut.
         field_deg : float, optional
             The largest angle of the beam to the axis at the mirror: half the optical angle peak
             to peak.
@@ -128,6 +134,13 @@ class ScanRelayMethods:
             Of the two together, 3 to 6: the scan lens has 2 or 3 and the tube lens 1 to 3.
         beam_profile : str
             "gaussian" (a laser beam, its width at 1/e^2) or "uniform", evenly lit up to a sharp edge.
+        flat_field : bool
+            False (a scanned image of thick tissue): each scan angle is judged in its own
+            focus, so that field curvature and tilt do not count as blur, and the bow is said
+            beside. True: all on one flat plane, for thin or flat samples.
+        largest_bow_um : float, optional
+            The most that the focal plane may be curved, in the sample (with an objective of 15 mm
+            where yours is not given). Each design's is in ``bow_um``, limit or not.
         build_errors : dict, optional
             How far parts may be off in the simulated builds, plus or minus: ``lens_mm`` (0.15, across the
             axis), ``lens_along_mm`` (0.5; 0.1 in a machined mount), ``tilt_arcmin`` (10), and of
@@ -185,6 +198,7 @@ class ScanRelayMethods:
             objective_angle_deg=objective_angle_deg,
             next_mirror=next_mirror,
             scanner=scanner,
+            mirror_width_mm=mirror_width_mm,
             field_deg=field_deg,
             beam_diameter_mm=beam_diameter_mm,
             beam_profile=beam_profile,
@@ -216,6 +230,8 @@ class ScanRelayMethods:
             as_built_builds=as_built_builds,
             adjustments=adjustments,
             build_limits=limits_given(build_errors, SCANNER_LIMITS),
+            flat_field=flat_field,
+            largest_bow_um=largest_bow_um,
         )
         if save_folder is not None:
             save_folder = made_folder(save_folder)  # said now if it cannot be, not minutes later

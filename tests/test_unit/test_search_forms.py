@@ -201,6 +201,9 @@ def test_every_number_says_how_strictly_it_is_held_to(form):
             assert not row.held, row.key
             continue
         by_a_box = {box.text for box in numbers} & {WITHIN, AT_MOST, AT_LEAST}
+        if row.key == "scanner":  # the width of its mirror is what the scanner is, no wish
+            assert not row.held
+            continue
         if row.key.startswith("build_"):  # how far off in the builds: nothing is held to it
             assert not row.held, row.key
             continue

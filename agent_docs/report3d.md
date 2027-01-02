@@ -1,10 +1,10 @@
 # report3d: HTML report, live report, 3D scene, shared drawing geometry
 
 ## Scope
-`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
+`r.*` (incl. `r/assets/`: three.js 0.160.0), `c.scene`, `c.scene_camera`, `c.plot_geometry`, `c.element_drawing`, `c.mirror_tags`, `c.scan_view`, `c.scanned_light`, `c.svg_export`, `r.svg_figures`, `c.fold_path`,
 `c.folded_drawing`, `c.cube_ways`, `c.focus_guides`, `c.phantom_layout`. GUI ends:
 `g.report_actions`, `g.view_3d` (gui.md).
-Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
+Tests: unit `test_scan_pictures` `test_svg_export` `test_svg_figures` `test_comparison_summary` `test_tolerance_charts` `test_report_linked` `test_scan_fields` `test_report_header` `test_report_sections` `test_chart_specs` `test_scene` `test_plot_geometry` `test_box_shells` `test_fold_path` `test_folded_drawing` `test_focus_guides` `test_phantom_layout` `test_black_box_stamp` `test_live_report` `test_late_panel` `test_light_guide_front_ends` (+ `test_report_browser`: live Save)
 `test_view_3d`;
 integration `test_report.py` `test_report_browser.py` (playwright, skipped without a browser) `test_tolerance_run.py` (tolerance report, worker, Monte Carlo); gui `test_report_3d`.
 
@@ -82,6 +82,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `cube_ways(state)` (shares, `c.polarisation`; no trace; a cube that sends all one way is left out), `ways_drawing` (straight, or folded with `legs`), `aside_in_space` (3D).
   **Rule**: a cube is its own mirror image in its diagonal, so on the leg behind it the other way out is always towards `turn_deg`, whether the design turns or not; a ray's stub is the mirror image of how it goes on. Light going back along the design's own (to the source) has
   an arrow, no lines (`_is_along_the_path`); out of the page: a ring with a cross or dot. Drawn by `g.cube_ways_marks`, `r.cube_ways_figure`, `c.scene.cube_way_objects` (dashes cut from lines, paler colour: the viewers have neither dashes nor see-through lines; no words). On a long bench the report's words would lie over each other: `r.tag_placement.move_if_covered` then moves them, once the tags are placed (`clear_cube_words`). Tests: unit `test_cube_ways`.
+- `c.scene_camera`: where a 3D view looks from, for `g.view_3d` and `r.viewer_3d`: a bench folded upwards lies on its
+  side in the opening view (`is_tall`, `to_view`), at the angle that shows it largest (`opening_view`, `best_oblique_angles`).
 - `c.scene`: bench -> 3D meshes and polylines (`build_scene`), JSON form `scene_to_dict`;
   a cylindrical or rectangular lens is meshed over its own outline and turned (`_shaped_lens_parts`,
   #365), a rectangular aperture is a flat frame (`_rectangular_frame`, #23). In 2D a cylinder is drawn as its y-z section (`c.cylinders.side_section` in `lens_outline`),
@@ -129,7 +131,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `data-card` key and put in a section, `parts_html`; a card nobody listed goes to "More", a test forbids it; the
   evaluation-plane grid is the last part; its cards' ids are `card-ep-<key>`, `html_report.EVALUATION_PREFIX`, as the
   image plane's have the same keys). `report.js`: folding (kept in `sessionStorage`, so the live report keeps it; any
-  link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name; `Bench.write_report` and the live
+  link into a folded part opens it), scroll-spy, print (every part open, the 3D canvas as an image). Title: `build_report_html(model, title)`, default the project file's name, with ": design" where the file has several (`html_report.report_title`); `Bench.write_report` and the live
   report (`LiveReport.set_design(state, title)` -> `report_title` in the request) pass it.
 - Header (stage 3): `r.report_header` (`key_numbers` = the large numbers, `focal_length_chips` = EFL/BFL
   chips, per section with a cylinder, with each section's magnification and f-number (#365), `indicators` = 6 statements each with its
@@ -140,8 +142,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   the evaluation plane as the chips do (#283, `plane_note`; its link goes to `card-ep-spot`); focus and Strehl ratio are
   the image plane's, as the cards they link to, and say so while the plane is separate. A design with every field on
   the axis is judged on the axis only (`field_angle_deg` = 0; its sweeps run to a default 10° it does not use). A Strehl ratio the core cannot compute (NaN: `compute_wavefront_vs_field`'s grid cannot follow it and its bound is over 0.01; at most 0.01 it is 0, graded as such and read "≈ 0 (< 0.01)", `worst_strehl_text`; NaN, not known to be below 0.01, stays the worst, its sentence giving the bound, `bound_sentence_text`; ties of 0 go to the lowest bound; the comparison table shows 0 so and never marks it best, #551) is graded beyond, and the sentence gives the RMS wavefront error at that angle (`rms_wavefront_text`, #285). No
-  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (plain ideal lenses; one with aberrations, #323, does not count) grey the spot,
-  focus, Strehl and transmission indicators; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
+  spot tile for a collimated output (its RMS radius is the beam's size). `ideal_lenses_only` designs (nothing but plain ideal lenses focuses; one with aberrations, #323, or a curved mirror does not count) grey the spot,
+  focus, Strehl and transmission indicators; `lenses_without_glass` (ideal lenses, mirrors or not) the transmission alone; `r.comparison_metrics` leaves out the same numbers. With a tissue phantom
   (`HeaderFacts.phantom`) the verdicts on the fields' rays (spot, focus, Strehl, light through) and the RMS and Strehl tiles say
   they are of the ballistic light, and "Light through" is grey (`PHANTOM_LIGHT_THROUGH`: it would contradict the phantom's number); the "Light delivered" tile is the phantom's (`phantom_report.phantom_tile`). An analysis that means nothing
   for the design (`analysis_card_html` with a reason; the aberration cards, Seidel, and Rays at focus) has no card at all, and
@@ -155,6 +157,12 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   layer toggles by scene-object kind, a section cut (clipping plane across the bench's x), snapshot (PNG). Not done:
   pan/zoom of the ray diagram, a ray-subset slider, wavelength chips (the plots with one series per wavelength keep
   their own legend), the footprint at a picked surface.
+- `r.scan_fields`: how the design report speaks of a bench that scans (`is_scan`: every field a scan position): a field is
+  named by its angles (`field_label`, never `field_name` in a report card; `with_labels` for the core's sentences), the
+  ray diagram has one line of light (`report_cards.scanned_light_html`), the back aperture, detector and light on the target the least and most (`extreme_shares_html`), a sweep off the
+  other scanners' centre its zero by angles, not "axial" (`sweep_zero_name`), the footprint diagram
+  a key of the colours (`colour_key`; not in the report's card, which is `plot_only`), the bar a grid of dots (`scan_grid_html`; `.scan-line` = a row or column) in
+  place of chips; more than two scanners: chips. Tests: unit `test_scan_fields`, browser.
 - Tolerance report (stage 6): the same shell (`report_page.page_html` with `scripts`, `head_script`, `footer`;
   `report_sections.TOLERANCE_SECTIONS` / `TOLERANCE_CARDS_OF_SECTION`: Verdict, Which errors matter, Real builds,
   Method). `r.tolerance_charts`: `yield_chart` (step curve as a `Chart`; hover reads the share of builds, click keeps
@@ -175,7 +183,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   guide: "of all the guide sends", #540) and no spot radius. `r.comparison_collection`: the page for designs of a phantom path (`comparison_request(..., scene)`): which to build, what has to be right,
   where the light goes, what to build; no Strehl ratio, MTF or distortion. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
   heights stretched if they would be too low, one under the other at page width for very long benches; no black box
-  stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
+  stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`), a footnote that is not every design's after the names it is about (`_take_footnotes`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
   `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
   261214: too many curves). The RMS against field angle curve is dashed where the beam is cut or a black box is
   extrapolated past its vendor file (`doubtful_places`, `split_dashed`; `black_box_notes.lights_past_vendor_field`,
@@ -187,8 +195,8 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   focus and MTF get their own shape (`FIGURE_ASPECTS`), the ray diagram thinner rays (`thin_rays`). The readouts
   (`summary_rows`) are one panel per design, a line each, not folded (`_readouts_row`, Rob 261214). Not done:
   a crosshair synchronised across the figures (they are matplotlib SVGs).
-- Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing at the 96 px
-  scroll margin below the sticky bar), `/` opens a filter list of sections and plots to jump to, the "Data" button
+- Keys and extras (stage 8, `assets/keys.js`, every `page_html` page): j / k between sections (landing just
+  below the sticky bar, whose height it measures: `--bar-height`), `/` opens a filter list of sections and plots to jump to, the "Data" button
   downloads every chart's series as one JSON (charts register in `globalThis.raycrafterCharts`), the page icon is an
   inline SVG data address (`report_page.FAVICON`). Not done: sharing a link of the state, lesson pages on this shell
   (Rob decided: not now).
@@ -202,6 +210,12 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   of every series at the point nearest along `independent`, legend click hides a series, drag-box zoom (double-click
   resets), CSV download. Numbers to 6 figures; NaN is a gap. Not yet charts: spot, PSF, wavefront map, footprint,
   Seidel, ray diagram (figures). The comparison page and scripts/agents keep the figures.
+- Layout of the design report's cards: `report_sections.fill_rows` sets the widths (two a row, the last three together if
+  odd; `span-6` cards untouched), so `width_class` only says narrow (`span-2`), half (`span-3`) or full. Heights are
+  capped: charts by `chart_specs.CHART_MAX_HEIGHT_PX`, figures by `report.css`. `figure_to_inline_svg` crops a figure's
+  empty margins (`crop=False` where plots side by side share a scale: comparison, lessons). Field curvature is always
+  zeroed on the axial focus, and `field_curvature_zero_text` says where that is (the real
+  distance; the curves are in air).
 - `r.ray_diagram_figures`: the side view as a figure (`draw_ray_diagram`, its elements `draw_element`, the teaching
   overlays `draw_annotations`), split from `r.figures` for size; used by the report, lesson pictures, tolerance report. With a
   tissue phantom: `draw_phantom` (its box; the name goes in the box if it fits clear of the lenses, else above it, else left out)
@@ -229,6 +243,13 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   `headline_text` `losses_text` `uncertainty_text` (also used by `g.collection_readout` and `comparison.summary_rows`).
   No indicator: there is no threshold to state. The share of 4 pi is not shown (Rob: only the light collected).
 - `r.two_photon_figures` (#595): `draw_two_photon_spot` (arranged as the panel, its FWHM table written in the figure), `draw_two_photon_scan`; cards by `report_cards.two_photon_cards`.
+- `r.two_photon_images_report` (#649): the card "What the scan does to the image" (key `two_photon_images`): `images_html`,
+  pictures (`picture_svg`, PNGs in an SVG), contour maps (`draw_brightness_map`; hover numbers `map_dict`, read by
+  `assets/two_photon_images.js`) and the graph (`brightness_chart`: its lines are `charts.Series.silent`, not read out). `pending_html` while the live report waits for it.
+- Shown large: `#enlarged` (`report_page.ENLARGED`, in every page) and `assets/enlarged.js` (its one function takes the items, which to show, and options), used by `compare.js` and `two_photon_images.js`.
+- `r.scan_map_report` (#645): the map over a scan. Report: `scan_map_html`, the cells' numbers, colours and hover lines as JSON (`scan_map_dict`), drawn by `assets/scan_map.js` (`maps`: one or two, each with `views` and
+  `cells[].lines` for the hover; `box`: the tick box that switches them and their `.scan-map-notes`, #647). `draw_scan_map`: the figure (plots, SVG, comparison row, where the RMS colours are shared). Card: `report_cards.scan_map_card`.
+  Every kind of `figures.SWEEP_PLOTS` has the scan line as a footnote (`draw_named_plot`).
 - `r.wavefront_figures`: `draw_psf` (against the angle for a collimated output, #596: that card is no longer left out), `draw_wavefront_vs_field`.
 - `r.footprint_figures`: `draw_footprint_diagram` (#238; `PLOT_KINDS` `footprint_diagram`, a
   card in `r.html_report`: legend, aperture circle and Zemax's numbers beside the plot). The
@@ -281,9 +302,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   from a `ToleranceResult`, and the state for the drawing): ranked errors, holder spec table
   (with the note sending one-lens tolerances to the AI assistant, #255), focal plane, shim,
   other effects, assumptions and method (tolerances with footnote marks for their sources).
-  Its top is `r.tolerance_summary`: the finding as h1 (`headline`), the design drawn with marks
-  (header: `r.tolerance_light` `light_words`, the beam's width and profile, the scanner's fill, the wavelengths; `r.tolerance_checked`, #614: `draw_checked`, arrows for each error tried and a cross on an optic taken as perfect; `checked_table_html`, a row per part; `not_checked_html`, the warning on top), "In plain terms" in three tiers (must do / take care /
-  relaxed, from `c.tolerance_advice`), KPIs with the 9-in-10 Strehl as hero beside the yield
+  Its top is `r.tolerance_summary`: the finding as h1 (`headline`), then the verdict card, then the design drawn with marks
+  (header: `r.tolerance_light` `light_words`, the beam's width and profile, the scanner's fill, the wavelengths; `r.tolerance_adjustable`, #642: what to make adjustable; `r.tolerance_checked`, #614: `draw_checked`, arrows for each error tried and a cross on an optic taken as perfect; `checked_table_html`, a row per part; `not_checked_html`, the warning on top), "In plain terms": must do at full width (the gap to shim boxed on top, `_shim_step`; then a table with a row per part, `_holds_table`), take care and
+  relaxed below it (from `c.tolerance_advice`), KPIs with the 9-in-10 Strehl as hero beside the yield
   curve. A partial result (Monte Carlo under way, `MonteCarloResult.is_complete` False) gets a
   live banner and reloads itself (`live_banner_html`); `stopped_page` freezes one when a run
   is cancelled. Written for the builder: every card has a "?" (`r.tolerance_explanations`,
@@ -292,11 +313,16 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   (every `PARTIAL_EVERY_BUILDS` builds, then finished; `write_page` replaces it whole).
 - `r.live_report` (`LiveReport`: keeps one report current) -> `r.report_process` (builds reports
   in a separate Python process, `raycrafter.worker_process`) and `r.live_server` (serves it on 127.0.0.1; page reloads).
-  The served page has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
+- `r.late_panel` (#649): `LatePanel`, the card that takes long, for the live report only. `LiveReport.set_design` gives it the
+  design and its key (`late_key_of_state`, 1 ms) and asks the builder (`html_report.LATE_PANEL_KEY`) to leave room; the page's
+  `assets/late_panel.js` asks `live_server` for `panel?key=`, which starts the work, in a second `ReportProcess` (`.panel`: low
+  priority, ended after each). A design of another key kills that process. `live_server` puts a finished panel into the page
+  it serves, and a download waits for it. `build_report_html` (scripts, exports) works it out itself.
+- The served page (`r.live_server`) has no floating bar: `live_page` adds a "Save" button to the top bar (before Print; `live.js` sends it
   to `download`, a file named `<design>_<date>.html` without `live.js`, so it never polls). The saved/static report has no Save.
 - `r.comparison`: page of named designs side by side (`build_comparison_html`; `searched_for` names the search that found them; rows of plots
   share limits, `share_axis_limits`; plots with nothing drawn are left out; a click enlarges,
-  `assets/compare.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
+  `assets/compare.js`, `enlarged.js`; a click on a row title folds the row); `_row_figures` draws a row: rays at focus at each
   design's `fields.largest_angle_field_index`, every design's drawn over the row's whole z range
   (`draw_focal_rays(z_range_mm=)`, `focal_rays.extended_rays`), field curvature in one unit for the row
   (`draw_field_curvature(largest_shift_mm=)`: each plot chose µm or mm alone, so shared numbers mixed units); built
@@ -305,6 +331,9 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
 - `r.page_server`: `PageServer`, one page on 127.0.0.1 with a token; reports when the browser
   fetches and shows it (the comparison's progress in `g.design_bar`). Its Save button (`assets/save_copy.js`) fetches `copy`, the page as built, on
   load, so that it still works once the server has ended. Tests `test_page_server`.
+  `with_file_save_button`: the Save button of a tolerance report (both kinds), a page opened from
+  a file, which may not fetch itself: `assets/save_file.js` copies the document before the other
+  scripts change it and adds their elements on Save; no button while the report is filling in.
 - `r.viewer_3d`: embeds the scene, the viewer and three.js in the page, each gzip + base64 in a
   `<script type="text/plain" data-packed=NAME>` (`pack`/`unpack`); `assets/viewer3d_boot.js` unpacks them with
   `DecompressionStream`, gives the modules blob URLs (it rewrites their `from 'three'`), sets

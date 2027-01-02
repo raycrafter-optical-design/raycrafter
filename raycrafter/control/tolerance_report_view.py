@@ -16,6 +16,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from raycrafter.core.tolerance_set import (
+    DEFAULT_MIRROR_COARSE_TILT_DEG,
+    DEFAULT_MIRROR_FINE_TILT_DEG,
     DEFAULT_OBJECTIVE_DECENTRE_MM,
     DEFAULT_RETURN_MIRROR_TILT_DEG,
 )
@@ -53,6 +55,7 @@ _CHANGE_WORDS = {
     "stop_fill_fraction": "the fields filling the stop",
     "evaluation_plane_separate": "the evaluation plane",
     "evaluation_z": "the evaluation plane",
+    "ignore_field_curvature": "whether field curvature and tilt are ignored",
     "tolerances": "the tolerance set (get_tolerances)",
 }
 # What besides changes how much light a detector collects (``report.bench_tolerance``)
@@ -119,10 +122,12 @@ ReportSource = Callable[[], ReportSnapshot]
 def without_builds(result: dict) -> dict:
     """A tolerance result without every build's values (``monte_carlo["per_build"]``); the
     percentiles, yields, minima and maxima stay. The input is not changed."""
-    monte_carlo = result.get("monte_carlo")
-    if monte_carlo is None or "per_build" not in monte_carlo:
-        return result
-    return {**result, "monte_carlo": {k: v for k, v in monte_carlo.items() if k != "per_build"}}
+    shorter = {
+        name: {key: value for key, value in builds.items() if key != "per_build"}
+        for name in ("monte_carlo", "fine_alignment")
+        if "per_build" in (builds := result.get(name) or {})
+    }
+    return {**result, **shorter} if shorter else result
 
 
 def design_changes(then: dict, now: dict) -> list[str]:
@@ -174,6 +179,7 @@ def describe_open_report(
         return {"report_open": False, "message": message}
     changed = design_changes(report.design, design_now)
     if report.result.get("judged_by") == LIGHT_JUDGED:
+        changed = [key for key in changed if key != "ignore_field_curvature"]  # it has no image
         changed += [
             key for key in LIGHT_CHANGE_WORDS if report.design.get(key) != design_now.get(key)
         ]
@@ -214,6 +220,11 @@ def _comparable(design: dict) -> dict:
             _without(light, _FIELD_KEYS_THAT_CHANGE_NOTHING) for light in design.get("fields") or []
         ],
     }
+    # As it is judged: chosen, or where a mirror scans; a report made before #646 was on a flat plane
+    ignore = design.get("ignore_field_curvature", False)
+    if ignore is None:
+        ignore = any(element.get("scan") is not None for element in elements)
+    comparable["ignore_field_curvature"] = ignore
     tolerances = design.get("tolerances")
     if isinstance(tolerances, dict):
         own = tolerances.get("element_tolerances") or {}
@@ -222,6 +233,8 @@ def _comparable(design: dict) -> dict:
             "return_mirror_tilt_deg": DEFAULT_RETURN_MIRROR_TILT_DEG,
             "objective_decentre_mm": DEFAULT_OBJECTIVE_DECENTRE_MM,
             "assemblies_as_one": False,
+            "mirror_coarse_tilt_deg": DEFAULT_MIRROR_COARSE_TILT_DEG,
+            "mirror_fine_tilt_deg": DEFAULT_MIRROR_FINE_TILT_DEG,
             **tolerances,
             "element_tolerances": {
                 position[element_id]: values

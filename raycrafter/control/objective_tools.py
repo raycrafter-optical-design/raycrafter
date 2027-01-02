@@ -7,6 +7,7 @@ refused request raises the core's ``ValueError``.
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ from raycrafter.control.medium_tools import says_where_medium_ends
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_field_limit import field_limit_from_dict
+from raycrafter.core.placement import light_goes_to_sample_at
 from raycrafter.core.state import PlacedLens
 
 
@@ -44,18 +46,23 @@ class ObjectiveTools:
         field_limit: dict | None = None,
         front_z_mm: float | None = None,
         label: str = "",
+        to_sample: bool | None = None,
     ) -> dict:
         """Place a datasheet objective (#355): an aplanatic virtual objective made of the
-        datasheet's numbers, with no lenses and the provenance "datasheet-only".
+        datasheet's numbers, with no lenses and the provenance "datasheet-only". It collects light
+        from a sample in front of it or, turned round (``to_sample``, or ``flip_lens`` later; then
+        ``flipped`` is true), sends light to a sample behind it, as in a scanning microscope.
 
         It maps each ray from the object by the Abbe sine condition (height n f sin(theta), not
         an ideal lens's f tan(theta)), so its back aperture is 2 f NA whatever the immersion,
         has no coma linear in the field, a perfect focus on the axis and the wavefront of a
-        perfect objective: the wavefront, Strehl, PSF and MTF analyses work on it. The light
-        leaves collimated, tilted by atan(object height / f). It is a paraxial lens of focal
+        perfect objective: the wavefront, Strehl, PSF and MTF analyses work on it. Collected light
+        leaves collimated, tilted by atan(object height / f); light that arrives (nearly) parallel
+        goes to its focus with the wavefront error it came with, less what the NA and the back
+        aperture stop. It is a paraxial lens of focal
         length ``focal_length_mm`` (the tube lens's over the magnification, in air) at its
-        principal plane ``front_z_mm``, whose object focus is n f in front of it; it is not an
-        aberrated lens, cannot be turned round, be the stop, be exported to ZMX or have a
+        principal plane ``front_z_mm``, whose object focus is n f in front of it (behind it with
+        ``to_sample``); it is not an aberrated lens, cannot be the stop, be exported to ZMX or have a
         Seidel analysis. Refractive only: no dispersion, transmission loss, apodisation or
         polarisation. Its true object medium is the gap on its front: fill it with the
         immersion medium (``set_source_medium`` or ``set_gap_medium``; ``get_summary`` warns
@@ -75,7 +82,7 @@ class ObjectiveTools:
         pupil_diameter_mm : float, optional
             The back aperture's diameter; 2 f NA if left out.
         pupil_distance_mm : float, optional
-            Where the back aperture is behind the principal plane; f (the back focal plane, so
+            Where the back aperture is, from the principal plane away from the sample; f (the back focal plane, so
             telecentric in object space) if left out.
         field_limit : dict, optional
             How much of the NA cone an off-axis object point sends in. Left out:
@@ -92,6 +99,9 @@ class ObjectiveTools:
             last element, as ``add_paraxial_lens``.
         label : str
             The name to show instead of "Objective f=... NA ...".
+        to_sample : bool, optional
+            True if its light goes to the sample, false if it comes from there. Left out: to the
+            sample if the light is beams and a lens or a mirror is in front of it.
 
         The result includes ``new_element_index``.
         """
@@ -104,9 +114,13 @@ class ObjectiveTools:
             pupil_distance_mm,
             {"type": "Automatic"} if field_limit is None else field_limit,
         )
-        new_lens = self.model.make_objective(objective, label=label.strip())
+        state = self.model.state
+        if to_sample is None:
+            to_sample = light_goes_to_sample_at(
+                state, math.inf if front_z_mm is None else float(front_z_mm)
+            )
+        new_lens = self.model.make_objective(objective, label=label.strip(), to_sample=to_sample)
         if front_z_mm is None:
-            state = self.model.state
             if state.elements:  # just after the last one; refused by a locked image gap
                 return self._append(new_lens)
             front_z_mm = state.source_z + objective.object_sphere_radius_mm
@@ -125,7 +139,8 @@ class ObjectiveTools:
         remove_field_limit: bool = False,
         reset_pupil: bool = False,
     ) -> dict:
-        """Change a datasheet objective's values; null keeps a value (see ``add_objective``).
+        """Change a datasheet objective's values; null keeps a value (see ``add_objective``). It faces
+        the way it did (``flip_lens`` turns it round).
 
         The principal plane stays where it is (the object focus moves if the focal length or
         index changes). ``remove_field_limit`` turns the field limit off, ``reset_pupil`` goes

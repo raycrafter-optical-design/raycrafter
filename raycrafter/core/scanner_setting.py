@@ -153,6 +153,19 @@ class ScannerSetter:
             self.light_after.append(self._light(self._places(found)))
         return found
 
+    def unused(self) -> ScannerSetter:
+        """The same, without what was noted of any build. (Builds are shared between processes: each
+        one's notes come back with its result, ``notes``, and are put in by ``add``.)"""
+        return replace(self, travels_xy_mm=[], travels_z_mm=[], light_before=[], light_after=[])
+
+    def notes(self) -> tuple[list[float], ...]:
+        """What was noted of the builds so far."""
+        return self.travels_xy_mm, self.travels_z_mm, self.light_before, self.light_after
+
+    def add(self, notes: tuple[list[float], ...]) -> None:
+        for own, new in zip(self.notes(), notes, strict=True):
+            own.extend(new)
+
     def figures(self, moves: str, unset: list[float], as_set: list[float]) -> ScannerFigures:
         """What came of it, from the Strehl ratio of the same builds without and with it."""
         from raycrafter.core.adjustments import WORTH_STREHL, _error_of_gain

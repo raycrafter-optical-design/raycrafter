@@ -29,7 +29,8 @@ PARTS = (
 
 
 # In even light, for which the figures of the tests are known
-ASKED = ScanLensRequest(50.0, designs=3, as_built=False, beam_profile="uniform")
+# On one flat plane; a focus for each angle: test_search_own_focus
+ASKED = ScanLensRequest(50.0, designs=3, as_built=False, beam_profile="uniform", flat_field=True)
 
 
 @functools.cache

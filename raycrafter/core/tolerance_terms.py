@@ -8,13 +8,14 @@ code.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from raycrafter.core import assembly_errors
 from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
-from raycrafter.core.return_pass import layout, return_of
+from raycrafter.core.return_pass import layout, part_index, return_of
+from raycrafter.core.sealed_parts import part_name
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
@@ -25,6 +26,7 @@ from raycrafter.core.tolerance_set import (
 )
 from raycrafter.core.tolerances import (
     body_tolerances,
+    has_fine_alignment,
     lens_tolerances,
     mirror_tolerances,
     return_mirror_tolerances,
@@ -60,6 +62,9 @@ class ErrorTerm:
     error: str  # a name of ``perturbation.ERROR_KINDS``
     tolerance: float
     name: str  # e.g. "AC300-100-B: decentre x"
+    # An angle of a mirror (#642): what fine alignment leaves, ``tolerance`` being what coarse alignment
+    # leaves; None for every other error
+    fine_tolerance: float | None = None
 
     def errors(self, value: float) -> dict[int, ElementErrors]:
         """The build errors with this error at ``value`` and every other at 0."""
@@ -72,7 +77,19 @@ class ErrorTerm:
             "error": self.error,
             "tolerance": self.tolerance,
             "name": self.name,
+            "fine_tolerance": self.fine_tolerance,
         }
+
+
+def fine_terms_of(terms: list[ErrorTerm]) -> list[ErrorTerm]:
+    """``terms`` with the mirrors' angles as fine alignment leaves them, in the same order, so that the
+    same random numbers draw the same builds, better aligned (#642). Empty if there are none."""
+    if all(term.fine_tolerance is None for term in terms):
+        return []
+    return [
+        term if term.fine_tolerance is None else replace(term, tolerance=term.fine_tolerance)
+        for term in terms
+    ]
 
 
 def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorTerm]:
@@ -105,7 +122,7 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                         index,
                         error,
                         tolerance,
-                        f"{body_name(state, index)} as one body: {ERROR_WORDS[error]}",
+                        f"{_body_words(state, index)}: {ERROR_WORDS[error]}",
                     )
                     for error in ERRORS_OF_TOLERANCE[name]
                 ]
@@ -128,18 +145,31 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                 continue
             for error in errors_of[name]:
                 name_of_part = build_name(state, index)
+                is_finer = has_fine_alignment(state, index, error)
                 terms.append(
-                    ErrorTerm(index, error, tolerance, f"{name_of_part}: {ERROR_WORDS[error]}")
+                    ErrorTerm(
+                        index,
+                        error,
+                        tolerance,
+                        f"{name_of_part}: {ERROR_WORDS[error]}",
+                        state.tolerances.mirror_fine_tilt_deg if is_finer else None,
+                    )
                 )
     return terms
 
 
+def _body_words(state: OpticalState, body: int) -> str:
+    """What an assembly moved as one is called before its error: a sealed part cannot move otherwise."""
+    name = body_name(state, body)
+    return name if body in assembly_errors.sealed_bodies(state) else f"{name} as one body"
+
+
 def build_name(state: OpticalState, index: int) -> str:
-    """What an element is called in the analysis: one met again on the way back of a return pass
-    (#588) says so, as it is the same part as one in front."""
+    """What an element is called in the analysis, the part's name if it is of one in one housing. One met
+    again on the way back of a return pass (#588) says so, as it is the same part as one in front."""
     if assembly_errors.is_body(index):
         return assembly_errors.body_name(state, index)
-    name = state.elements[index].name
+    name = part_name(state, part_index(state, index))
     return name if return_of(state, index) is None else f"{name} (way back)"
 
 

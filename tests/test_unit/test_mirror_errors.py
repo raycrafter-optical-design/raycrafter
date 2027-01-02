@@ -251,6 +251,7 @@ def test_a_parabola_turned_about_its_parents_axis_changes_nothing():
     """A paraboloid is the same surface turned about its own axis, which is beside the mirror: a
     turn about z and the displacement that puts the axis back must leave the image as it was."""
     state = engine()
+    state.ignore_field_curvature = False  # alone, the turn mostly tilts the focal plane
     mirror = state.elements[2]  # light arrives along the parent's axis (z), 101.6 mm beside it
     angle = math.radians(1.0)
     beside = mirror.focal_length_mm * np.array([0.0, -1.0])  # it turns the light to -y
@@ -268,8 +269,10 @@ def test_a_parabola_turned_about_its_parents_axis_changes_nothing():
 
 
 def test_the_scan_engine_is_as_sensitive_to_its_parabolas_as_the_scratch_trace_found():
-    """#613: 10 arcminutes of either parabola costs a great deal; 0.15 mm along it nothing."""
+    """#613: 10 arcminutes of either parabola costs a great deal; 0.15 mm along it nothing. On one flat plane,
+    as that trace was."""
     state = engine()
+    state.ignore_field_curvature = False
     grid = field_grid(state)
 
     def worst(index, **errors):

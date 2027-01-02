@@ -18,6 +18,8 @@ from raycrafter.core.scan_lens_request import (
     DEFAULT_SCANNER,
     WIDEST_LENS_MM,
     _scanner,
+    check_mirror_width,
+    cut_by_scanner_mm,
     face_width_mm,
     mirror_reach_mm,
     mirror_sentence,
@@ -73,6 +75,8 @@ class RelayRequest(SearchLimits):
         refused. None: not known, and the result says at what angle the light arrives.
     scanner : str or None
         As ``ScanLensRequest.scanner``. None: ``field_deg`` must be given.
+    mirror_width_mm : float or None
+        As ``ScanLensRequest.mirror_width_mm``.
     field_deg : float or None
         The largest angle of the beam to the axis at the mirror (half the optical angle peak to
         peak). None: the scanner's largest.
@@ -108,6 +112,10 @@ class RelayRequest(SearchLimits):
     designs, as_built, as_built_builds, adjustments, suppliers, preferred_supplier,
     preference_margin_percent, smallest_diameter_mm, largest_diameter_mm, any_coating, leave_out
         As in ``ScanLensRequest``.
+    flat_field : bool
+        As in ``ScanLensRequest``: at the sample behind the objective.
+    largest_bow_um : float or None
+        As in ``ScanLensRequest``.
     """
 
     back_aperture_mm: float | None = None
@@ -116,7 +124,10 @@ class RelayRequest(SearchLimits):
     objective_angle_deg: float | None = None
     next_mirror: str | None = None
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
+    flat_field: bool = field(default=False, kw_only=True)
+    largest_bow_um: float | None = field(default=None, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
+    mirror_width_mm: float | None = None
     field_deg: float | None = None
     beam_diameter_mm: float | None = None
     beam_profile: str = GAUSSIAN
@@ -176,7 +187,7 @@ class RelayRequest(SearchLimits):
         (``search_pupil.lit_width_mm``). What the back aperture or the next scanner cuts off
         reaches no focus, so it does not count either."""
         assert self.beam_diameter_mm is not None and self.magnification is not None
-        cuts = [None if self.scanner is None else face_width_mm(_scanner(self.scanner))]
+        cuts = [cut_by_scanner_mm(self.scanner, self.mirror_width_mm)]
         if self.next_mirror is None:
             assert self.back_aperture_mm is not None
             cuts.append(self.back_aperture_mm / self.magnification)
@@ -300,6 +311,7 @@ def checked_relay(request: RelayRequest) -> RelayRequest:
         ("largest lens diameter", request.largest_diameter_mm),
     ):
         _positive(name, value)
+    check_mirror_width(request.mirror_width_mm)
     _positive("margin for the preferred supplier", request.preference_margin_percent, True)
     if field_deg > LARGEST_FIELD_DEG:
         raise ValueError(f"The scan angle must be at most {LARGEST_FIELD_DEG:g} degrees")
@@ -439,6 +451,7 @@ def light_of(request: RelayRequest) -> Light:
         request.wavelengths_nm,
         request.colours_together,
         own_focus=request.one_at_a_time,
+        flat_field=request.flat_field,
         fill_factor=fill_factor(
             request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
         ),

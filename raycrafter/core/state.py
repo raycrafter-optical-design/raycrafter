@@ -215,7 +215,8 @@ class PlacedLens:
     z : float
         z of the front vertex, in mm.
     flipped : bool
-        True if the lens is turned around relative to the catalogue.
+        True if the lens is turned around relative to the catalogue. Of a datasheet objective:
+        its sample is behind it, so light goes to the sample (#648), not from it.
     assembly_id : int or None
         Lenses that share an id form an assembly (``OpticalState.assembly_names``): a run of
         neighbouring lenses that moves and flips as one, such as a Plossl pair. The gaps
@@ -262,8 +263,8 @@ class PlacedLens:
         Set only for a datasheet objective (#355): the aplanatic virtual objective
         (``raycrafter.core.objective``). It is also a paraxial lens, of the objective's focal
         length at its principal plane (``z``, zero thickness, no surfaces), whose rays are
-        bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It cannot
-        be flipped, have aberrations or be paired.
+        bent by the objective's own mapping (``raycrafter.core.objective_optiland``). It can be
+        ``flipped``, but not have aberrations or be paired.
     rotation_deg : float
         How far the lens is turned about the optical axis, in degrees, from +x towards +y (the
         sense of ``PlacedMirror.turn_deg``); 0 as made. It matters only to a lens that is not
@@ -389,6 +390,16 @@ class PlacedLens:
     def is_objective(self) -> bool:
         """True for a datasheet objective, the aplanatic virtual objective (#355)."""
         return self.objective is not None
+
+    @property
+    def is_objective_to_sample(self) -> bool:
+        """True for a datasheet objective whose light goes to the sample: it is ``flipped`` (#648)."""
+        return self.objective is not None and self.flipped
+
+    @property
+    def has_two_sides(self) -> bool:
+        """True for a lens that turning round changes: any but an ideal thin one."""
+        return not self.is_ideal_thin_lens
 
     @property
     def provenance(self) -> str:
@@ -761,6 +772,10 @@ class OpticalState:
         The ``element_id`` of the scanning mirror the user chose as the design's fast axis (the
         one sweeps and plots against scan angle turn); None, or the id of a mirror that is gone
         or no longer scans, leaves it to ``scanners.fast_number``'s rules.
+    ignore_field_curvature : bool or None
+        Whether each point of the field is judged at its own best focus, so that field curvature and
+        tilt do not count as blur (#646); None (the default) until the user chooses: they do not
+        where mirrors scan (``own_focus.ignores_field_curvature``).
     instruments : dict of int to Instrument
         The live instruments (#377), by the id of the assembly of the elements each made
         (``raycrafter.core.instruments``). An assembly that is not here is a plain one.
@@ -826,6 +841,7 @@ class OpticalState:
     light_guide: LightGuide | None = None
     scan_pattern: ScanPattern = ScanPattern.LINES_AND_CORNERS  # the cheapest (Rob, 261220)
     fast_scanner_id: str | None = None
+    ignore_field_curvature: bool | None = None
     instruments: dict[int, Instrument] = field(default_factory=dict)
     return_passes: list[ReturnPass] = field(default_factory=list)
     source_polarisation: SourcePolarisation = SourcePolarisation()
@@ -999,6 +1015,7 @@ class OpticalState:
             source_polarisation=SourcePolarisation(),  # it moves no ray (#592)
             source_power_mw=None,
             fast_scanner_id=None,  # which scan a sweep turns changes no optics
+            ignore_field_curvature=None,  # nor does how the image is judged
             # Nor does the fill factor of beams that are uniform.
             gaussian_fill_factor=self.gaussian_fill_factor
             if self.beam_profile == BeamProfile.GAUSSIAN

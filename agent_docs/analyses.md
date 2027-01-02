@@ -2,11 +2,11 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.reference_sphere` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.error_sources` `c.thin_lens_note` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
-`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.axial_focus`
+`c.tangent_plane` `c.star_field` `c.star_test` `c.vane_shares` `c.ray_fan_vanes` `c.cylinder_wavefront` `c.light_sheet` `c.two_photon` `c.two_photon_light` `c.two_photon_images` `c.two_photon_samples` `c.stopped_rays` `c.axial_focus`
 `c.eyepiece_view` `c.sky_picture` `c.eyepiece_sky` `c.seeing` `c.double_stars` `c.jupiter`
   `c.jupiter_view` `raycrafter.red_spot_fetch`.
 Tests: unit `test_fresh_aiming` `test_face_reflection` `test_ray_losses` `test_black_box_transmission` `test_spot_weights` `test_pupil_fit` `test_physics` `test_fast_trace` `test_distortion` `test_field_sweep`
@@ -118,7 +118,19 @@ choose, as Zemax's plot, else -1 to 1) and
   lines, `_whole_signal` over the volume (1 %). `prepare_*` trace (Optiland), `finish_*` sum (numpy:
   ~0.05 to 0.3 s; a scan 0.3 to 3 s); `FocusedLight.should_stop` is asked before each plane. Shown:
   `g.two_photon_panel`, `r.two_photon_figures`, `get_two_photon_spot`, `Bench.two_photon_spot`,
-  `Bench.two_photon_scan`. Tests: `test_two_photon`, `test_two_photon_panel`.
+  `Bench.two_photon_scan`. `fill_text`: the light's NA over the stated one, and the light clipped. Tests: `test_two_photon`, `test_two_photon_panel`.
+- `c.two_photon_images` (#649): what a scan does to the image of three invented samples: `compute_two_photon_images(state)` ->
+  `TwoPhotonImages`, brightness (mean signal over the structures in focus) at 5 x 5 scan points and pictures at 3 x 3, each
+  at its own brightest point, whatever `ignore_field_curvature` says. Brightness = sum of the spot (`SpotVolume`, squared
+  intensity in voxels) times the sample's correlation with its own structures (`PreparedSample.look`), so no image is needed;
+  light beyond `volume_half_length_mm`, or half a block off, meets the sample's mean. `strehl` here is the peak over the same
+  light's without aberrations. `images_fingerprint`: what must be the same for a kept result. `falling_line`, `values_between`:
+  the report's graph and maps. 10 to 20 s, 600 to 800 MB with the program itself; report only (`r.two_photon_images_report`).
+  Planes beyond half the deepest block are only summed (`SpotVolume.keep_um`), and a focus over `LONGEST_SPOT_UM` has no images: a bare scan lens's is mm long, which took minutes.
+  `c.two_photon_samples`: `CELLS`, `DENDRITES`, `AXONS` (`SampleKind`) as `Shape`s in um, written into voxels by
+  `make_sample`. A block repeats (no wrap-round error in the FFTs); its sides are multiples of `BLOCK_UNIT_UM`.
+  `picture_at_um` was picked by hand for pictures like the whole block: pick anew if the seed, a count or a shape changes
+  (`test_the_pictures_agree_with_the_map`). Tests: `test_two_photon_images`.
 - `c.light_sheet` (#439): a line focus's profile across its thin direction along z, from diffraction:
   `thin_direction` (the section whose fan narrows behind the last element, the other not; else
   `NO_LINE_FOCUS_REASON`), a 1D fan through the pupil's centre; the wave on the plane at the
@@ -528,16 +540,16 @@ choose, as Zemax's plot, else -1 to 1) and
 
 - `c.wavefront`: `trace_wavefronts` -> `PupilWave` (the class and what is summed over its rays: `c.pupil_wave`): each ray's phase about the exit pupil's
   reference sphere centred on the chief ray's point on the IP, as Zemax's OPD (start path + OL's
-  `opd` + `_to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
+  `opd` + `to_reference_sphere_mm`, whose radius is `c.overlays.exit_pupil_distance_mm` over the
   chief ray's N; infinite = plane-wave extrapolation; start and end paths times the SP and
   IP media's n, #188; `cosine_l/m` are the rays' own, optical, n' times them); wavefront error (piston and tilt
   removed by `PupilWave.without_tilt`, every ray counted by its amplitude, #244: a plane in the rays' cosines `cosine_l/m` where there is an image, in the
   normalised pupil coordinates `pupil_x/y` for a collimated output (`tilt_in_pupil`), #243 #219), PSF (Debye sum, `intensity`, over the waves `psf_cosines`: each ray's wavelet from its
-  point on the reference sphere to P, `_directions_from_sphere`, not the ray's own `cosine_l/m`,
+  point on the reference sphere to P, `directions_from_sphere`, not the ray's own `cosine_l/m`,
   which RMS and tilt keep, #198; the MTF lays its pupil on them too, `mtf_cosines`, #558; on a curved image both are along the
   axes of the image surface's tangent plane at P, `PupilWave.tangent`, #570: see the rule), `strehl` (peak search). `compute_psf` -> `PsfResult`
   (#49), `compute_wavefront_vs_field` -> `WavefrontVsFieldResult` (#47): both and the two result classes
-  live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
+  (with `judge_waves` -> `WaveQuality`: traced waves to Strehl ratio, bound, RMS and notes for any list of flds, shared with the map below) live in `c.wavefront_results` (split from `c.wavefront`; it imports `wavefront`, which does not
   re-export them; `with_quadrature` is called as `wavefront.with_quadrature` so that a
   test's patch of it takes effect). Collimated output:
   `PupilWave.against_plane_wave` (`collimated` in the result; its PSF is an angle, next entry; phases on a plane across the
@@ -583,6 +595,26 @@ choose, as Zemax's plot, else -1 to 1) and
   of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
   field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
   each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
+- `c.own_focus` (#646): a fld point judged at its own best focus, so field curvature and tilt are no blur; one shift for x and y
+  (astigmatism counts) and for wavelengths used together. `at_own_focus(waves)` -> `FocusedPoint`: RMS at its smallest, Strehl at
+  its highest (another place with strong astigmatism; `brightest_place`, shared with `c.far_field`), `shift_mm` from the RMS one (bow,
+  tilt). Nothing traced: `c.reference_sphere.carried` gives the wave that a trace to the moved plane would (1e-9 waves; `PupilWave.refocused` is
+  near enough for small moves only); 4 ms, some 16 with the search (Strehl < 0.8); none over
+  `SEARCHED_UP_TO_RMS_WAVES`, whose memory would have no end. `OS.ignore_field_curvature` (None: where a mirror scans) is
+  read only through `ignores_field_curvature(state)` (an `EvaluatedState`: by its whole design). The compute functions read it, so
+  sweep, scan map, RMS spot, report, tools and Bench follow; `wavefront_results.judge_waves` gives each point its own focus
+  (`WaveQuality.shift_mm`, `at_own_foci`), and light far from any focus (`out_of_focus`) keeps the plane's numbers. PSF, MTF, Zernike and OPD stay on the
+  plane. Comparisons: one way for all (`r.comparison_metrics.judged_alike`). Tests: `test_own_focus` `test_own_focus_curves` `test_tolerance_own_focus`.
+- In the searches (#646): `Light.flat_field` <- request `flat_field` (tube lens True; scan lens, relay False; form row `focal_plane_row`,
+  searches saved before: flat). `fast_trace` and `even_focus` then share no plane between angles; `searched_design.judge_in_focus` ->
+  `strehl` at own foci, `strehl_on_flat_plane`, `bow_mm`. `set_light` puts the choice on the state, so builds and bench judge alike.
+  `c.focal_bow`: a bow in um at the sample (15 mm objective, 200 mm tube lens, water), large over `LARGE_BOW_UM`. `focal_sheet` -> `FocalSheet`:
+  the same for results on the bench (`.sheet`), by `sample_scale`: what is on the bench (objective, tube lens behind the evaluation plane by
+  n / NA^2, a next scan mirror), the rest assumed. An unmarked ideal lens in an objective's place counts as one (`_unmarked_objective`, #648). Where a mirror scans it is there however the design is judged (`is_counted`); `note` is
+  empty for a small one that counts. The sweep looks at `OTHER_SIDE` of the axis too (tilt). `ToleranceAdvice.bow_at_sample_90_um`. Not so
+  judged: `c.lens_swap`, `c.gap_trials` (one flat plane). Request `largest_bow_um` (scan lens, relay): `scan_lens_task.light_for_bow` traces with one plane, so that
+  `over_bow_waves` sees each angle's focus before `even_focus`; the check drops what is over (`is_over`). Relay: in 1/mm of wavefront
+  curvature (`RelayMeasures.bow_per_mm`, `parallel_at_sample_um`). Tests: `test_search_own_focus` `test_largest_bow`.
 - `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
   the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, `airy_half_widths_urad` (x, y: an ellipse with a cylinder), FWHM
   along x and y (NaN under Strehl 0.1), `strehl_refocused`, `rms_refocused_waves`, `vergence_x_dioptres`, `vergence_y_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a
@@ -949,6 +981,17 @@ add `airy_radius_name`.
    `g.footprint_diagram_panel` (a Field-stage tab, `g.analysis_modes`; drawn from `MW.plot_updates`),
    `figures.PLOT_KINDS` + `r.footprint_figures` + a card and an `EXPLANATIONS` entry in
    `r.html_report`, `ct.sweep_tools.get_footprint_diagram`, `Bench.footprint_diagram`.
+- `c.scan_map` (#645): `compute_scan_map(state, points=5)` -> `ScanMapResult`: Strehl ratio, bound, RMS, lit and cut over both scan angles, the selected fld's beam and
+  wavelength, its own even grid from one end of each scan to the other (not the design's flds). `map_scanners` (cheap): the fast scanner and the first that moves the beam in another direction, None if none:
+  then no map and no tab. All cells traced together (`scan_grid`), then `wavefront_results.judge_waves`, so a row is the curve's values; the lit cell nearest the middle decides image or collimated.
+  Takes the design itself or cut off: `evaluated_state` first, `evaluation_plane` says so (figures: `figures.add_evaluation_caption`). `same_map_field_index`: the first fld with the same map, so that the window
+  does not work it out again for another position. `judge_waves` traces steep flds again `FINE_FIELDS_AT_ONCE` at a time and drops their waves once judged (`_judge_some`): memory does not grow with the grid.
+  `compute_scan_map_both_ways` (#647; 9 x 9, as Rob finds 5 x 5 too coarse in a report; comparisons stay at 5 x 5): as the bench is judged and with curvature and tilt counted the other way (None if no focus), with `sources`; for the web report's tick box only (page JSON: `maps`, `box`).
+- `c.thin_lens_note`: `thin_lens_note(state, waves)`, the note (first of the PSF's, curve's and map's notes; `thin_lens_note` on the last two) where the last lens is a strong ideal thin one that hides aberrations (tangent law: each step of the error x cos^3; mean under 0.97, RMS over 0.03 waves). Beams only; not for `sine_condition` lenses or datasheet objectives, which it recommends.
+- `c.error_sources` (#647): `error_sources(wave)` -> {"astigmatism": RMS waves, ...} of a wave with points (`wavefront_results.with_points`), moved to where it is judged (`carried`): Zernike kinds made independent over the
+  light there is (QR over `nodes`), so their squares add up to `rms_waves`^2, cut or Gaussian too; = `zernike`'s terms for a whole uniform pupil only. `source_lines`: the largest three, for the hover.
+  Also what every picture of it says: `cell_text`, `is_marked`, `cell_colour` (`palette.QUALITY_SCALE`, light = good; Strehl always 0 to 1), `ink_on` (4.5:1), `cell_value_lines`, `title_text`. Front ends: `Bench.scan_map`, `get_scan_map`,
+  `g.scan_map_panel`, `r.scan_map_report`. Tests: unit `test_scan_map`, gui `test_scan_map_panel`.
 
 ## Rules and pitfalls
 - **The PSF and MTF of a curved image are on its tangent plane at P, not the plane across the axis (#570).**

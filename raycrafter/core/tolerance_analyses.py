@@ -30,7 +30,10 @@ element with ``ToleranceResult.name_of``, which knows it.
   gains at least ``AUTO_PICK_GAIN``.
 
 ``ToleranceResult.checked_parts`` says of every part on the bench what was tried on it, and what was
-taken as perfect (``tolerance_coverage``, #614).
+taken as perfect (``tolerance_coverage``, #614). Where builds lose much,
+``ToleranceResult.adjustments`` says which parts to make adjustable and what builds then
+reach (``tolerance_adjustments``, #642). Where the angles of mirrors cost ``WORTH_STREHL`` or more, the
+same builds are simulated again as fine alignment leaves them (``ToleranceResult.fine_alignment``).
 
 ``run_tolerance_analysis`` runs them all and returns a ``ToleranceResult``, whose ``to_dict``
 gives every number to scripts and agents. ``evaluate_errors`` is the "what if" of one build.
@@ -54,7 +57,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from raycrafter.core.assembly_errors import bodies_toleranced, body_name
-from raycrafter.core.evaluation_plane import evaluation_z
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_z
+from raycrafter.core.focal_bow import sample_scale
 from raycrafter.core.gaps import air_gaps
 from raycrafter.core.perturbation import SOURCE_INDEX, SOURCE_KEY, ElementErrors
 from raycrafter.core.return_pass import layout
@@ -64,11 +68,18 @@ from raycrafter.core.state import (
     is_beam_splitter_cube,
     is_fold_mirror,
 )
+from raycrafter.core.tolerance_adjustments import (
+    TRACED_BUILDS,
+    WORTH_STREHL,
+    AdjustmentPlan,
+    is_worth_asking,
+    plan_adjustments,
+)
 from raycrafter.core.tolerance_coverage import CheckedPart, checked_parts
 from raycrafter.core.tolerance_set import (
     SOURCE_KIND,
 )
-from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms
+from raycrafter.core.tolerance_terms import ErrorTerm, build_name, error_terms, fine_terms_of
 from raycrafter.core.tolerances import (
     compensator_gap_indices,
     source_name,
@@ -76,6 +87,7 @@ from raycrafter.core.tolerances import (
     with_tolerances,
 )
 from raycrafter.core.tolerancing import BuildResult, FieldGrid, evaluate_build, field_grid
+from raycrafter.core.work_sharing import between_cores, in_order
 from raycrafter.core.zmx_export_fields import is_round_about_axis
 
 # How much better the worst of the focal-length builds must get for a gap to be shimmed.
@@ -218,6 +230,8 @@ class MonteCarloResult:
     # Of each build, how far the object was moved to focus it from where the build put it, less the
     # design's own (um), where every build is focused by it (``FieldGrid.sets_object``); empty where not.
     object_change_um: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Of each build, the worst Strehl ratio judged the other way (``BuildResult.other_way_strehl``)
+    other_way_strehl: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -254,6 +268,7 @@ class MonteCarloResult:
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
             "worst_light_through": self.worst_through,
+            "worst_strehl_judged_the_other_way": self.other_way_strehl,
         }
         if self.object_change_um.size:
             quantities["object_change_um"] = self.object_change_um
@@ -315,6 +330,16 @@ class ToleranceResult:
     checked_parts: list[CheckedPart] = field(default_factory=list)
     # Of the assemblies moved as one body, by the key of their errors (``assembly_errors``)
     body_names: dict[int, str] = field(default_factory=dict)
+    # What to make adjustable (#642); None if it was not worked out (``plan_adjustments``), as while
+    # the builds still run
+    adjustments: AdjustmentPlan | None = None
+    # The builds of ``monte_carlo`` again, their mirrors' angles as fine alignment leaves them (#642);
+    # None where that would change little, and until the first of them are done
+    fine_alignment: MonteCarloResult | None = None
+    is_complete: bool = True  # False: builds are still being simulated
+    # What 1 mm of focus at the image comes to in the sample (um, ``focal_bow.sample_scale``); NaN
+    # where no mirror scans
+    sample_um_per_mm: float = float("nan")
 
     @property
     def unchecked_optics(self) -> list[CheckedPart]:
@@ -366,6 +391,10 @@ class ToleranceResult:
             "sensitivity": [row.to_dict() for row in self.ranked()],
             "holder_spec": [limit.to_dict() for limit in self.holder_limits],
             "monte_carlo": None if self.monte_carlo is None else self.monte_carlo.to_dict(),
+            "fine_alignment": (
+                None if self.fine_alignment is None else self.fine_alignment.to_dict()
+            ),
+            "adjustments": None if self.adjustments is None else self.adjustments.to_dict(),
             "seconds": self.seconds,
             "notes": list(self.notes),
         }
@@ -420,7 +449,7 @@ def evaluate_errors(
         gaps = compensator_gap_indices(chosen)
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
-    build = evaluate_build(state, grid, errors, gaps)
+    build = evaluate_build(state, grid, errors, gaps, with_other_way=True)
     notes = _source_notes(state, errors.get(SOURCE_INDEX, ElementErrors()))
     return {
         "errors": {
@@ -448,6 +477,7 @@ def _source_notes(state: OpticalState, given: ElementErrors) -> list[str]:
     return [STOP_FILLED_DECENTRE_NOTE] if state.fields_fill_stop and decentred else []
 
 
+@between_cores()
 def run_tolerance_analysis(
     state: OpticalState,
     progress: Progress | None = None,
@@ -487,6 +517,7 @@ def run_tolerance_analysis(
     report = progress or (lambda fraction, text: None)
     settings = state.tolerances
     grid = field_grid(state, settings.wavelengths_nm)
+    scale = sample_scale(evaluated_state(state))
     chosen_gaps = compensator_gap_indices(state)
     report(0.0, "The design as built")
     nominal = evaluate_build(state, grid, {})
@@ -504,10 +535,12 @@ def run_tolerance_analysis(
         2 * len(alone) * (2 if not builds_only and (chosen_gaps or settings.auto_pick_gap) else 1)
         + (0 if builds_only else HOLDER_SPEC_BUILDS * len(terms))
         + 2 * builds
+        + (0 if builds_only or not builds else 4 * min(TRACED_BUILDS, builds))
+        + (0 if builds_only or not fine_terms_of(terms) else 2 * builds)
         + 1,
     )
 
-    refocus_only = [_both_signs(state, grid, term, [], work) for term in alone]
+    refocus_only = _both_signs(state, grid, alone, [], work)
     gaps, picked = chosen_gaps, False
     scores: dict[int, float] = {}
     if not gaps and settings.auto_pick_gap:
@@ -525,9 +558,7 @@ def run_tolerance_analysis(
     nominal_compensated = evaluate_build(state, grid, {}, gaps) if gaps else nominal
     compensated = refocus_only
     if gaps:
-        compensated = [
-            _both_signs(state, grid, term, gaps, work) for term in terms if not builds_only
-        ]
+        compensated = [] if builds_only else _both_signs(state, grid, terms, gaps, work)
     sensitivity, limits = [], []
     if not builds_only:
         sensitivity = [
@@ -559,12 +590,17 @@ def run_tolerance_analysis(
         if r is not None
     ]
 
-    def result_with(mc: MonteCarloResult | None) -> ToleranceResult:
+    def result_with(
+        mc: MonteCarloResult | None, fine: MonteCarloResult | None = None, is_complete: bool = True
+    ) -> ToleranceResult:
         count = sum(not r.refocus_converged for r in judged)
         total = len(judged)
         if mc is not None:
             count += mc.unconverged_builds
             total += mc.builds * (1 if mc.refocus_only_worst_strehl is None else 2)
+        if fine is not None:
+            count += fine.unconverged_builds
+            total += fine.builds
         return ToleranceResult(
             element_names=[build_name(state, index) for index in range(len(state.elements))],
             grid=grid,
@@ -584,11 +620,14 @@ def run_tolerance_analysis(
             evaluation_z_mm=evaluation_z_mm,
             checked_parts=checked_parts(state, terms, gaps),
             body_names={index: body_name(state, index) for index in bodies_toleranced(state)},
+            fine_alignment=fine,
+            is_complete=is_complete,
+            sample_um_per_mm=float("nan") if scale is None else scale.um_per_mm,
         )
 
     def on_batch(so_far: MonteCarloResult) -> None:
         if on_partial is not None:
-            on_partial(result_with(so_far))
+            on_partial(result_with(so_far, is_complete=False))
 
     mc = (
         _monte_carlo(
@@ -611,8 +650,40 @@ def run_tolerance_analysis(
         if builds
         else None
     )
+    fine = None
+    fine_terms = fine_terms_of(terms)
+    if mc is not None and not builds_only and fine_terms:
+        loss = -sum(row.strehl_change for row in sensitivity if row.term.fine_tolerance is not None)
+        if loss < WORTH_STREHL:
+            work.total -= 2 * builds
+        else:
+            if on_partial is not None:
+                on_partial(result_with(mc, is_complete=False))
+            fine = _monte_carlo(
+                state,
+                grid,
+                fine_terms,
+                gaps,
+                nominal_compensated,
+                builds,
+                work,
+                lambda so_far: on_partial and on_partial(result_with(mc, so_far, False)),
+                partial_every,
+            )
+    result = result_with(mc, fine)
+    if mc is not None and not builds_only:
+        low_strehl = mc.percentiles(mc.worst_strehl)[0]
+        if is_worth_asking(nominal_compensated.worst_strehl, low_strehl):
+
+            def adjusting(text: str) -> None:
+                work.text = text
+                work.count()
+
+            result.adjustments = plan_adjustments(state, grid, adjusting)
+            result.seconds = time.monotonic() - started
+    work.done = work.total  # whatever was not needed
     work.say("Done")
-    return result_with(mc)
+    return result
 
 
 class _Work:
@@ -620,34 +691,50 @@ class _Work:
 
     def __init__(self, report: Progress, total: int) -> None:
         self.report, self.total, self.done, self.text = report, max(total, 1), 0, ""
-        self.most = self.total  # ``done`` stops here until the next part of the work
 
     def say(self, text: str) -> None:
         self.text = text
         self.report(min(1.0, self.done / self.total), text)
 
     def count(self, builds: int = 1) -> None:
-        self.done = min(self.done + builds, self.most)
+        self.done = min(self.done + builds, self.total)
         self.report(min(1.0, self.done / self.total), self.text)
 
 
-def _evaluate(state, grid, errors, gaps) -> BuildResult | None:
+def _evaluate(state, grid, errors, gaps, with_other_way=False) -> BuildResult | None:
     """A build, or None if its errors are impossible (e.g. a lens with no glass left)."""
     try:
-        return evaluate_build(state, grid, errors, gaps)
+        return evaluate_build(state, grid, errors, gaps, with_other_way)
     except ValueError:
         return None
 
 
-def _both_signs(state, grid, term, gaps, work) -> tuple[BuildResult | None, BuildResult | None]:
-    """The builds with one error at + and - its tolerance."""
-    if not work.text.startswith("Sensitivity"):
-        work.say("Sensitivity: one error at a time")
-    pair = tuple(
-        _evaluate(state, grid, term.errors(sign * term.tolerance), gaps) for sign in (1, -1)
-    )
-    work.count(2)
-    return pair  # type: ignore[return-value]
+@dataclass(frozen=True)
+class _Evaluating:
+    """What builds worked on together have in common (``work_sharing.in_order``)."""
+
+    state: OpticalState
+    grid: FieldGrid
+
+
+def _evaluated(shared: _Evaluating, build: tuple) -> BuildResult | None:
+    """``_evaluate`` of a build: its errors, the gaps to shim, and perhaps ``with_other_way``."""
+    return _evaluate(shared.state, shared.grid, *build)
+
+
+def _both_signs(
+    state, grid, terms, gaps, work
+) -> list[tuple[BuildResult | None, BuildResult | None]]:
+    """For each term, the builds with that one error at + and - its tolerance."""
+    if not terms:
+        return []
+    work.say("Sensitivity: one error at a time")
+    builds = [(term.errors(sign * term.tolerance), gaps) for term in terms for sign in (1, -1)]
+    found = []
+    for result in in_order(_evaluated, _Evaluating(state, grid), builds):
+        found.append(result)
+        work.count()
+    return list(zip(found[::2], found[1::2], strict=True))
 
 
 def _worst(result: BuildResult | None) -> float:
@@ -714,20 +801,23 @@ def _pick_gap(state, grid, terms, refocus_only, nominal) -> tuple[list[int], dic
         term for _strehl, term in sorted(focal, key=lambda item: item[0])[:FOCAL_TERMS_FOR_PICK]
     ]
     before = min(strehl for strehl, _term in focal)
-    scores = {}
+    could_be = []
     places = layout(state)
     for gap_index, gap in enumerate(air_gaps(state)[:-1]):
         if gap.in_assembly:
             continue  # a gap inside an assembly (or a cage cube) is fixed: it cannot be shimmed
         if places is not None and places.first_pass_gap(gap_index) != gap_index:
             continue  # a gap the light has passed before
-        scores[gap_index] = min(
-            _worst(_evaluate(state, grid, term.errors(sign * term.tolerance), [gap_index]))
-            for term in costliest
-            for sign in (1, -1)
-        )
-    if not scores:
-        return [], scores
+        could_be.append(gap_index)
+    if not could_be:
+        return [], {}
+    of_each = [term.errors(sign * term.tolerance) for term in costliest for sign in (1, -1)]
+    builds = [(errors, [gap_index]) for gap_index in could_be for errors in of_each]
+    worst = [_worst(each) for each in in_order(_evaluated, _Evaluating(state, grid), builds)]
+    scores = {
+        gap_index: min(worst[number * len(of_each) : (number + 1) * len(of_each)])
+        for number, gap_index in enumerate(could_be)
+    }
     best = max(scores, key=lambda gap_index: scores[gap_index])
     if scores[best] - min(before, nominal.worst_strehl) < AUTO_PICK_GAIN:
         return [], scores
@@ -741,34 +831,49 @@ def _holder_spec(state, grid, terms, sensitivity, gaps, nominal, work) -> list[H
     round_design = is_round(state, grid)
     found: dict[tuple[int, str], float | None] = {}
     limits = []
-    start = work.done
-    for number, (term, row) in enumerate(zip(terms, sensitivity, strict=True)):
-        # Each error has its share of the bar, however many builds its limit takes.
-        work.done = start + HOLDER_SPEC_BUILDS * number
-        work.most = work.done + HOLDER_SPEC_BUILDS
-        twin = TWIN_OF.get(term.error)
-        if round_design and twin is not None and (term.element_index, twin) in found:
-            limits.append(HolderLimit(term, found[(term.element_index, twin)], from_twin=True))
-            continue
-        limit = _limit(
-            state, grid, term, gaps, nominal.worst_strehl, -row.strehl_change, drop, work
+    known = {(term.element_index, term.error) for term in terms}
+
+    def twin_of(term: ErrorTerm) -> tuple[int, str] | None:
+        """The same error in the other direction, if it was looked at and a round design needs no more."""
+        twin = (term.element_index, TWIN_OF.get(term.error, ""))
+        return twin if round_design and twin in known else None
+
+    wanted = [
+        (term, -row.strehl_change)
+        for term, row in zip(terms, sensitivity, strict=True)
+        if twin_of(term) is None
+    ]
+    shared = (_Evaluating(state, grid), gaps, nominal.worst_strehl, drop)
+    worked_out = in_order(_limit, shared, wanted)
+    for term in terms:
+        twin = twin_of(term)  # comes before this one
+        if twin is None:
+            found[(term.element_index, term.error)] = next(worked_out)
+        limits.append(
+            HolderLimit(
+                term, found[twin or (term.element_index, term.error)], from_twin=twin is not None
+            )
         )
-        found[(term.element_index, term.error)] = limit
-        limits.append(HolderLimit(term, limit))
-    work.done, work.most = start + HOLDER_SPEC_BUILDS * len(terms), work.total
+        # Each error has its share of the bar, however many builds its limit takes
+        work.count(HOLDER_SPEC_BUILDS)
     return limits
 
 
-def _limit(state, grid, term, gaps, nominal_strehl, loss_at_tolerance, drop, work) -> float | None:
+def _limit(
+    shared: tuple[_Evaluating, list[int], float, float], error: tuple[ErrorTerm, float]
+) -> float | None:
     """The size of one error at which the worst Strehl ratio (the worse of + and -) has
-    dropped by ``drop``; None if not within MOST_LIMIT_FACTOR times the tolerance."""
+    dropped by ``drop``; None if not within MOST_LIMIT_FACTOR times the tolerance. ``shared``: the
+    design, the shimmed gaps, its Strehl ratio and ``drop``; ``error``: the term, and what it
+    loses at its tolerance."""
+    design, gaps, nominal_strehl, drop = shared
+    term, loss_at_tolerance = error
     tolerance = term.tolerance
     most = tolerance * MOST_LIMIT_FACTOR
     known = {tolerance: loss_at_tolerance}  # size -> loss of the worst Strehl ratio
 
     def measure(size: float) -> None:
-        builds = [_evaluate(state, grid, term.errors(sign * size), gaps) for sign in (1, -1)]
-        work.count(2)
+        builds = [_evaluated(design, (term.errors(sign * size), gaps)) for sign in (1, -1)]
         known[size] = nominal_strehl - min(_worst(result) for result in builds)
 
     def bracket() -> tuple[float, float | None]:
@@ -838,14 +943,21 @@ def _monte_carlo(
     gap_generator = np.random.default_rng([state.tolerances.seed, GAP_DRAWS_STREAM])
     results: list[BuildResult | None] = []
     refocus_only: list[BuildResult | None] = []
-    for number in range(builds):
-        work.say(f"Monte Carlo: build {number + 1} of {builds}")
+    drawn: list[tuple] = []
+    for _ in range(builds):
         errors = _drawn_errors(generator, terms)
-        results.append(_evaluate(state, grid, errors, gaps))
+        drawn.append((errors, gaps, on_batch is not None))
         if with_refocus_only:
+            errors = dict(errors)
             for index, own in _drawn_errors(gap_generator, gap_terms).items():
                 errors[index] = errors.get(index, ElementErrors()).plus(own)
-            refocus_only.append(_evaluate(state, grid, errors, []))
+            drawn.append((errors, []))
+    found = in_order(_evaluated, _Evaluating(state, grid), drawn)
+    for number in range(builds):
+        work.say(f"Monte Carlo: build {number + 1} of {builds}")
+        results.append(next(found))
+        if with_refocus_only:
+            refocus_only.append(next(found))
         work.count(2)
         done = number + 1
         if on_batch is not None and done < builds and done % every == 0:
@@ -893,6 +1005,7 @@ def _monte_carlo_result(
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         worst_through=np.array([_through(r) for r in results]),
+        other_way_strehl=np.array([0.0 if r is None else r.other_way_strehl for r in results]),
         object_change_um=(
             each(lambda r: (r.object_change_mm - nominal.object_change_mm) * 1e3)
             if grid.sets_object

@@ -161,7 +161,8 @@ def strehl_at(
     state: OpticalState, light: Light, distance_mm: float, catalog: LensCatalog
 ) -> float | None:
     """The worst Strehl ratio of a design ``distance_mm`` from the pupil, over the field and the
-    wavelengths, in the best flat image plane; None if light is lost or it cannot be told."""
+    wavelengths, in the best flat image plane, or each angle in its own where that is how the search
+    judges (not ``Light.flat_field``); None if light is lost or it cannot be told."""
     model = OpticalModel(catalog, empty=True)
     model.state = copy.deepcopy(state)
     model.set_source_gap_locked(False)
@@ -181,4 +182,6 @@ def _measured_grid(state: OpticalState, light: Light) -> FieldGrid:
     """The angles and wavelengths that a found design is measured at: those of its beams."""
     angles = [(0.0, share) for share in reported_fields(light)]
     wavelengths = [float(each) for each in light.wavelengths_nm]
-    return FieldGrid(list(state.fields), angles, wavelengths, light.field_deg, 0)
+    return FieldGrid(
+        list(state.fields), angles, wavelengths, light.field_deg, 0, own_focus=not light.flat_field
+    )

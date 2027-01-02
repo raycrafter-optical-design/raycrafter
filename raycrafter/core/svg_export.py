@@ -49,7 +49,7 @@ from raycrafter.core.image_surface import (
 )
 from raycrafter.core.plot_geometry import (
     NO_SIZE_PLANE_HALF_HEIGHT_MM,
-    field_position_text,
+    position_text,
     ray_polylines,
     source_caption,
 )
@@ -274,7 +274,7 @@ def _draw_rays(drawing: _Drawing, state: OpticalState, trace: FastTrace) -> None
     paths_drawn = drawn_light(state, trace.paths, Y_SECTION)
     fields = zip(state.fields, paths_drawn, field_colours(state))
     for number, (light, paths, colour) in enumerate(fields, start=1):
-        name = f"Field {number}: {field_position_text(light)}, {light.wavelength_nm:g} nm"
+        name = f"Field {number}: {position_text(state, light)}, {light.wavelength_nm:g} nm"
         layer = drawing.layer(name, rays)
         for ray_z, ray_y in ray_polylines(paths):
             drawing.path(layer, ray_z, ray_y, stroke=colour, width_px=1.3)

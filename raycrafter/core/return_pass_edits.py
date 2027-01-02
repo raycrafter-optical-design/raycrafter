@@ -44,8 +44,10 @@ from raycrafter.core import (
 )
 from raycrafter.core.apertures import make_aperture
 from raycrafter.core.fold_mirrors import TILT_RANGE_DEG
+from raycrafter.core.instruments import kind_of
 from raycrafter.core.state import (
     AnyElement,
+    Instrument,
     OpticalState,
     PlacedLens,
     ReturnPass,
@@ -249,7 +251,10 @@ class _Edit:
         # The gap behind the last return element is its own: its lock stays unless the element
         # beside it has gone.
         last_was, last_is = before.elements[places.first], front[first]
-        same_last = last_was.element_id == last_is.element_id
+        same_last = last_was.element_id == last_is.element_id or (
+            # A tunable lens turned round: its elements changed places, and it is the same part
+            last_was.assembly_id is not None and last_was.assembly_id == last_is.assembly_id
+        )
         locked_behind = old_return[-1].locked_to_next
         if self._held_to_last_return() and not same_last:
             if any(each.element_id == last_was.element_id for each in front):
@@ -691,10 +696,11 @@ def preview_placement(
     new_elements: list[AnyElement],
     front_z: float,
     max_back_z: float,
-    as_instrument: bool = False,
+    instrument: Instrument | None = None,
 ) -> PlacementPreview:
     """Where new elements wanted with their front at ``front_z`` (``first_pass_front_z``) would go, as
-    ``insert_elements`` puts them. Neither they nor the bench are changed."""
+    ``insert_elements`` puts them. ``instrument`` is the live instrument they are, if they are one.
+    Neither they nor the bench are changed."""
     places = return_pass.layout(state)
     if places is None:
         free_z = placement.free_front_z(state, new_elements, front_z, max_back_z=max_back_z)
@@ -711,7 +717,9 @@ def preview_placement(
     if free_z < state.elements[places.first].z and not any(map(parts_light, new_elements)):
         return PlacementPreview(free_z)
     # Among the elements met twice, or a cube that parts the light and so becomes one
-    problem = "a live instrument is met only once" if as_instrument else None
+    problem = None
+    if instrument is not None and not kind_of(instrument.kind).is_sealed:
+        problem = "a live instrument is met only once"
     for element in new_elements:
         problem = problem or return_pass.element_problem(state, element)
     if problem is not None:

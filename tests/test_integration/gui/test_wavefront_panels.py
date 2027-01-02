@@ -204,3 +204,14 @@ def test_rounding_noise_is_drawn_and_written_as_a_perfect_wavefront(application)
     fan.show_result(result)
     low, high = fan.tangential_plot.getPlotItem().viewRange()[1]
     assert high - low > 1e5 * np.ptp(noise)
+
+
+def test_the_opd_fans_heading_is_its_value_alone_after_a_scan_positions_name(application):
+    """That name has a colon of its own: "Field 1: x=-5.00°, y=0.00°" (#645)."""
+    panel = OpdFanPanel()
+    panel.field_title = lambda _index: "Field 1: x=-5.00°, y=0.00°"
+    result = OpticalModel().compute_opd_fan()
+    panel.show_result(result)
+    assert panel.title.text() == opd_fan_title(result, "Field 1: x=-5.00°, y=0.00°")
+    assert panel.property("headingValue") == opd_fan_title(result).split(": ")[1]
+    assert panel.property("headingValue").startswith("P-V ")

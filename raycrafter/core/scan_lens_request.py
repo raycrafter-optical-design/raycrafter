@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING
 
 from raycrafter.core.build_limits import SCANNER_LIMITS, BuildLimits
 from raycrafter.core.scan_lens_task import F_TAN_THETA, F_THETA
@@ -26,6 +27,9 @@ from raycrafter.lenscatalog.scanners import (
     find_scanner,
     load_scanners,
 )
+
+if TYPE_CHECKING:
+    from raycrafter.core.relay_request import RelayRequest
 
 DEFAULT_SCANNER = "CRS 8 kHz"
 MOST_LENSES = 5
@@ -73,6 +77,9 @@ class ScanLensRequest(TubeLensRequest):
         The part number of a scanner of the catalogue (``lenscatalog.scanners``), for its scan
         angle and to say how much of its mirror the beam covers. None: no scanner is meant,
         and ``field_deg`` must be given.
+    mirror_width_mm : float or None
+        For a scanner that the catalogue does not have (``scanner`` None): the width of its mirror as
+        the beam sees it, at 45 degrees, which cuts a Gaussian beam. None: not known, and nothing is cut.
     least_mirror_room_mm : float
         The least distance along the axis from the middle of the scan mirror to the nearest
         glass of the first lens: the room for the mirror, the beam coming in and the mounts
@@ -93,6 +100,12 @@ class ScanLensRequest(TubeLensRequest):
         How far the spot may be from that, in per cent of its height, by the chief ray. The error
         is the same in every image: 3 % at the edge of 512 pixels is 8 pixels, which the
         correction can take out.
+    flat_field : bool
+        As in ``TubeLensRequest``, but False to start with.
+    largest_bow_um : float or None
+        The most that the focal plane may be curved, in the sample behind an objective
+        (``core.focal_bow`` says which is assumed), whether or not that counts as blur. None: no
+        limit; the bow is said in any case.
     """
 
     beam_diameter_mm: float = 4.0
@@ -104,11 +117,14 @@ class ScanLensRequest(TubeLensRequest):
     most_lenses: int = MOST_LENSES_AT_FIRST
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
+    mirror_width_mm: float | None = None
     least_mirror_room_mm: float = 18.0
     most_mirror_distance_mm: float | None = None
     telecentric_limit_deg: float = 1.0
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
+    flat_field: bool = field(default=False, kw_only=True)
+    largest_bow_um: float | None = field(default=None, kw_only=True)
 
     @property
     def one_at_a_time(self) -> bool:
@@ -118,8 +134,28 @@ class ScanLensRequest(TubeLensRequest):
     @property
     def lit_diameter_mm(self) -> float:
         """As ``TubeLensRequest``'s; the scanner's face cuts a Gaussian beam."""
-        cut_mm = None if self.scanner is None else face_width_mm(_scanner(self.scanner))
-        return lit_width_mm(self.beam_diameter_mm, self.beam_profile, [cut_mm])
+        return lit_width_mm(
+            self.beam_diameter_mm,
+            self.beam_profile,
+            [cut_by_scanner_mm(self.scanner, self.mirror_width_mm)],
+        )
+
+
+def check_largest_bow(largest_bow_um: float | None) -> None:
+    """Raise ValueError unless the limit on the bow of the focal plane, if given, is a number above 0."""
+    if largest_bow_um is not None and not 0.0 < largest_bow_um < math.inf:
+        raise ValueError("The largest bow of the focal plane (largest_bow_um) must be more than 0")
+
+
+def check_mirror_width(mirror_width_mm: float | None) -> None:
+    """Raise ValueError unless the width of a mirror, if given, is a number above 0."""
+    if mirror_width_mm is not None and not 0.0 < mirror_width_mm < math.inf:
+        raise ValueError("The width of the scanner's mirror (mirror_width_mm) must be more than 0")
+
+
+def cut_by_scanner_mm(scanner: str | None, mirror_width_mm: float | None) -> float | None:
+    """How wide the light is that a scanner's mirror lets on; None if nothing is known of it."""
+    return mirror_width_mm if scanner is None else face_width_mm(_scanner(scanner))
 
 
 def _scanner(part_number: str) -> ScannerEntry:
@@ -160,6 +196,8 @@ def checked_scan(request: ScanLensRequest) -> ScanLensRequest:
         _scanner(request.scanner)
     if not field_deg > 0.0:
         raise ValueError("The scan angle must be more than 0")
+    check_mirror_width(request.mirror_width_mm)
+    check_largest_bow(request.largest_bow_um)
     for name, value in (
         ("room for the scanner", request.least_mirror_room_mm),
         ("limit on the angle at the image", request.telecentric_limit_deg),
@@ -229,10 +267,18 @@ def widest_beam_mm(entry: ScannerEntry, field_deg: float) -> float:
 
 
 def mirror_sentence(request: ScanLensRequest) -> str:
-    """Whether the beam stays on the scanner's mirror at every angle; "" without a scanner.
+    """Whether the beam stays on the scanner's mirror at every angle; "" if nothing is known of it.
     A beam that does stays round, as the mirror is flat."""
     if request.scanner is None:
-        return ""
+        if request.mirror_width_mm is None:
+            return ""
+        text = f"The scanner is not in the catalogue. Its mirror passes {request.mirror_width_mm:g} mm of light"
+        if request.beam_diameter_mm > request.mirror_width_mm:
+            return (
+                f"{text}. THE BEAM IS WIDER THAN THAT ({request.beam_diameter_mm:g} mm): light is lost there, "
+                "which is not counted."
+            )
+        return f"{text}, as given; whether it turns as far as asked is yours to check."
     assert request.field_deg is not None  # filled in by ``checked_scan``
     entry = _scanner(request.scanner)
     largest = max(each.max_optical_angle_deg for each in entry.mirrors)
@@ -286,10 +332,11 @@ def less_mirror_room(mirror_mm: float, room_mm: float) -> list[str]:
     ]
 
 
-def mirror_reach_mm(request: ScanLensRequest) -> float:
+def mirror_reach_mm(request: ScanLensRequest | RelayRequest) -> float:
     """How far the scanner's mirror, at its largest turn towards the lens, or the edge of the
     beam coming in at 90 degrees, reaches from the middle of the mirror towards the lens."""
     assert request.scanner is not None and request.field_deg is not None
+    assert request.beam_diameter_mm is not None
     outline = _scanner(request.scanner).mirrors[-1].outline  # the last, next to the lens
     half_mm = outline.length_mm / 2.0 or max(abs(v) for _, v in outline.vertices_mm)
     flattest = math.radians(MIRROR_AT_REST_DEG - request.field_deg / 2.0)

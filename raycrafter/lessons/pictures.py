@@ -78,7 +78,7 @@ def picture_html(
         # A grid of few columns is not stretched across the page, which would enlarge its text.
         width_px = round(figure.get_size_inches()[0] * GRID_PX_PER_INCH)
         parts = [
-            f'<div style="max-width: {width_px}px">{figures.figure_to_inline_svg(figure)}</div>'
+            f'<div style="max-width: {width_px}px">{figures.figure_to_inline_svg(figure, crop=False)}</div>'
         ]
         layout = "table"
     else:
@@ -86,7 +86,7 @@ def picture_html(
         parts = []
         for figure, title in zip(drawn, titles):
             label = f'<span class="of">{html.escape(title)}</span>' if comparing else ""
-            parts.append(f"<div>{label}{figures.figure_to_inline_svg(figure)}</div>")
+            parts.append(f"<div>{label}{figures.figure_to_inline_svg(figure, crop=False)}</div>")
         layout = "stacked" if kind in WIDE_KINDS else "face-on"
     caption_html = f"<figcaption>{html.escape(caption)}</figcaption>" if caption else ""
     many = " compared" if comparing else ""
@@ -101,7 +101,7 @@ def step_diagram_html(state: OpticalState, overlays: tuple[str, ...] = ()) -> st
     figure = _ray_diagram(state, overlays)
     return (
         '<figure class="picture stacked"><div class="plots"><div>'
-        f"{figures.figure_to_inline_svg(figure)}</div></div></figure>"
+        f"{figures.figure_to_inline_svg(figure, crop=False)}</div></div></figure>"
     )
 
 

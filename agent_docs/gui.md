@@ -6,8 +6,8 @@ Tests (#375): gui `test_scanning_mirror` (the Scan box, flds and list).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
-file per area: ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
-report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
+file per area (on a Mac the pretend screen is 1920 x 1200, `offscreen_screen.json`: Qt's 800 px is too narrow): ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
+report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, scan_map_panel, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
 - #454: the illumination editor uses the analysis paper. On wide windows its column spans
@@ -45,7 +45,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum), floating over the window's left edge from just inside the context bar to a sliver above the bottom, over the footer (`palette_frame`). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). A page behind the bar's >> is hidden and ignores layout requests, so `_width_of_the_rest` first drops Qt's cached sizes (`_forget_old_size_hints`); a change made while hidden shows at the next resize. The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
   `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
   beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
@@ -137,7 +137,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `InstrumentActions.change_from_panel` (rebuild, one undo step per gesture). The curve before a new gesture is kept,
   dashed; `swept_input` moves the point only. An undo or an agent's edit leaves it open (`InstrumentActions.keeping_panel`). A refusal stands until the next change. The drawer leaves the plots uncovered
   (`CatalogueDrawer(leaves_plots=...)`), and a docked 3D view stands beside it (`DockedViews.make_room`).
-  Tests: gui `test_remote_focusing_panel`.
+  Tests: gui `test_remote_focusing_panel`. The list's dialog (`instrument_chooser`) gives the name over the
+  details room for the longest one, so its width does not depend on the choice.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -211,7 +212,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   scripts may still set it, `Bench.set_mirror_scan`); limits are
   `c.fold_mirrors`' and `c.scanners`' (never repeat them). The direction drop-down names where the light goes
   after the mirror: "+x", "+y", "-x", "-y" (`element_drawing.TURN_DIRECTIONS`) or "Other" (the angle box). The field list names a scan field
-  "Field n  scan <mirror name> a°, <name> b°" (`field_editor_display._list_name`, `scanners.scan_label`); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
+  "Field 1: x=-10.00°, y=0.00°" (`field_names.field_title`, as the context bar and the plot titles do); + and - are off while scanners make the flds. Shown for the Mirror tool and for a selected mirror;
   `ToolActions.on_mirror_changed` applies it (a refusal goes to the status bar), and a run of
   edits of one box is one undo step. A mirror has no permanent tag in the side view (the hover
   tag names it; View > Folded side view draws it folded). The element menu
@@ -244,7 +245,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
-  by windows and media.
+  by windows and media. It emits `custom_shown` before the boxes appear and after they go: showing one lays the whole bar out at once, so what makes room for them (its drop-down, the cube's coating box) is narrowed first, or the page passes behind >> and its drop-down loses the keyboard's focus (#640).
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the wave plates' button's menu (`POLARISATION_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
@@ -302,7 +303,9 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   which `test_objective_sketch` tries too. Tests `test_objective_gui`, `test_objective_sketch`. The objective's body is
   drawn out in front of its z, so picking, the drag region, the hover tag and the ghost's tag use
   `lens_shapes.drawn_extent_z`, not `z..back_z` (`ElementGraphics.front_offset_mm` keeps a drag
-  moving the principal plane). It is not an ideal thin lens (`is_ideal_thin_lens`): no
+  moving the principal plane). Flip (F) turns it, and a
+  ghost faces the way it will stand where it is held (`SideViewPlacement._face_objective`, `ghost_turned` to the drawer, whose
+  diagram is mirrored by `show_side`, #648): `ObjectiveShape.start_z`/`end_z` are its ends along the light. It is not an ideal thin lens (`is_ideal_thin_lens`): no
   Aberrations panel, no Replace/Plossl/user-part/Aperture stop/Flip in its menu.
 - `medium_settings`: the context bar's page for an immersion medium (`MediumSettings`): the
   Immersion tool's next medium ("Fill with"), or a selected gap's ("Gap medium"). Air is not
@@ -320,7 +323,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
   no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
   what holds it, which reports the drag finished as a release does. GUI tests simulate drags without a button:
-  conftest's `simulated_drags_are_held` counts one as down.
+  conftest's `simulated_drags_are_held` counts one as down. pyqtgraph drops a mouse move within 10 ms of the
+  last (`mouseRateLimit`): a test whose drag is one movement sets it to 0 (`test_lock_focus_drag`, #640).
 - `mirror_graphics`: each scanning mirror's face faint at the ends of
   its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).
@@ -356,7 +360,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (`PlaneGuide`; Alt drags freely; the moving lens's own F/F′ are marked too, redrawn by
   `PlaneGuide.arrived`). `move_to_menu`: the element menu's "Move to".
 - `side_readouts`: Workspace draws the bench grid and column rules. ContextBar shares the optical origin via SideView.grid_origin. Also trace/draw timings (hidden by default; View > Show timings, kept in `window_settings`), and `InstrumentCaption` (#459): the instruments' warnings only, in `palette.WARNING_TEXT`, in the plot's title row (from the y axis across the plot; the row kept, empty when nothing warns, while the design holds an instrument, so a warning moves nothing), elided to the width (less the document's name's), whole in its tooltip. `DocumentNameReadout`: the file name (no `.raycrafter`), serif italic, right-aligned in the row above the plot (`SIDE_PLOT_TOP_GAP_PX`), outside the data area so it never covers an element; set by `FileActions.update_title`.
-- `ray_curves`: width, colour and antialiasing of the SV's rays.
+- `ray_curves`: width, colour and antialiasing of the SV's rays. `c.stopped_rays`: the fan's outermost rays have stand-ins 0.5 %
+  inside them, drawn where only the outermost is stopped (`trace_fast`, paths only); crosses at the ends of stopped rays.
 - `role_markers`: the SV's "stop" and "back aperture" tags (`RoleMarkers`). Both roles are
   chosen from the element menu (`MW.set_stop`, `MW.set_back_aperture`); the "Fields fill the
   stop" box and greyed sliders are in `field_editor_display` (`show_stop`).
@@ -469,7 +474,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   side view. The first page's cards stand in the order of `ct.lens_search_jobs.joined_searches`, three in a row, or four with more than six cards (a family of searches has one card,
   `choose_card` goes to the one used last; a card whose search the bench lacks something for is greyed, `ChoiceCard.look_again`), and a long name shrinks to fit; their drawings are made by `scripts/make_search_drawings.py`: run it again when
   `c.folded_drawing` changes. Example reports: `tests/test_integration/gui/search_examples.py`; tests
-  `test_search_window` `test_housing_dialog`.
+  `test_search_window` `test_housing_dialog`. `DesignPane.whole_bench`: a line above the buttons that asks for a tolerance analysis of the whole bench, if the search simulated builds;
+  the comparison page says why (`r.comparison_imaging.whole_bench_line`, two designs or more).
   Past searches (bench.md): `past_searches_page` `PastSearchesPage` (the list), `matched` (the saved one that the form offers: found at every
   change of a value, and again at the click), `trash` (removed ones go to the system's Trash; on Linux deleted after asking; tests use the fixture `private_trash`), `results` (what is shown for each search, `ShownResult`: each with its own designs).
   `search_compare` `ComparePage`; `search_trail`: `StepTrail`, `RunningBar`. `own_designs` (#609; judging gives way to a new search and starts again after it; a result opened again keeps its `ShownResult` while a design is on its way to it): `OwnDesignButton` (menu: bench, named designs,
@@ -519,6 +525,11 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `MW.show_present_tabs` on every redraw, which also leaves the Detector tab out without a detector or phantom; hidden tabs are left out of `_fill_panes`, so nothing is computed or moved); each works
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
+- `ct.lens_search_jobs.TubeSearch` (#646): the tube lens form starts on "scanning" where a mirror scans (`Search.form_to_start`, asked when its page is made).
+- `own_focus_row` (#646): `OwnFocusRow`, the tick box "Ignore field curvature and tilt" over the Quality and Quality 2D plots, and "Bow .. µm" beside it where that is large. It edits the design (`AnalysisTabControl.ignore_field_curvature`, one undo step): one setting for both tabs, the tolerance dialog and the reports. In the same place, instead of the bow, "Strehl reads high" (`c.thin_lens_note`). `clicked`, not `toggled`: `show_design` ticks it too. Tests: gui `test_scan_map_panel`, `test_tolerancing`.
+- `scan_map_panel` (#645): `ScanMapPanel` ("Quality 2D", Field stage right pane, `SCAN_MAP_TAB`: there only for a scan in two directions): a `star_panels.PicturePanel` on paper (thread, never while dragging or
+  behind another tab; `MW.refresh_star_picture`). Strehl or RMS wavefront (the same map drawn again) and 5 or 9 cells each way; the pointer's cell in the tooltip. The job's key has the selection replaced by `same_map_field_index`. An old map redrawn keeps "working it out…" (`PicturePanel.say_computing`); a failure drops it. Frame = diffraction limited, missing corner = light cut off. No line of notes under it (Rob): `notes_text`, the tooltip beside the cells. Buttons: cells, then RMS wavefront | Strehl as on "Quality".
+- Names of scan positions (#645): panels with a fld in the title have `field_title` (default the number alone), which `window_layout` sets to `MW.field_title`. A new such panel goes in that list.
 - `eyepiece_view_panel` (#417): `EyepieceViewPanel` ("Eyepiece", Wavefront stage right pane, in
   `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).
   Target, seeing (Pickering or none), zoom drop-downs; the picture takes the pane's shape
@@ -663,7 +674,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   the box), `DistortionCurvePanel` with "Spot centroid", whose `settings_changed` recomputes that
   tab and the field of view).
   `make_tabs`, `grey_out_tabs`.
-- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
+- `field_settings`: `FieldSettings`, the context bar's page for the fields (Rob 261214), shown with Move while nothing is selected and with Add field (`add_field_page`; a selected thing with no settings gets `show_empty_page`, see `ToolActions.show_unselected_page`). Beams: fld drop-down ("All fields" or one, the selected fld), width/angle/offset (with scanners: angle and offset are not shown, a wavelength box shares their slot (`beam_slot`, a stack: nothing moves), and the fld drop-down takes from it the width its longest name needs (`_share_room`, #645), and the width ends at `scanner_parts.rated_beam_mm`; the Fields window hides the offset row keeping its room, blanks the Angle column and disables lambda: one wavelength while scanning); points: height y, NA; guide: profile, core, NA; phantom: l_s, thickness, depth (made through `PhantomEditor`). "All fields" rules in `c.all_fields`. Changes -> `MW.on_bar_fields_changed`.
 - `field_controls`: the field editor's control sizes, `ValueControl`s (`VALUE_CONTROLS`,
   `GUIDE_CONTROLS`), light kinds, profiles, guide rays, colour-rule texts and icons.
 - `field_editor_display`: `FieldEditorDisplay`, the field editor's mixin that fills its
@@ -864,8 +875,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
 
 ## Rules and pitfalls
-- Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
-  Immersion tool stays active.
+- Add tools return to Move after placing (`ToolActions.on_placement_finished`); the
+  Immersion tool after it has filled a gap (`fill_clicked_gap`; Rob, 2027-01-02: a further click filled another by accident).
 - One thing is selected at a time: an element, the detector, the image plane
   (`SV.image_surface.selected`) or a filled gap (`SV.media.selected_gap`).
 - A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context
