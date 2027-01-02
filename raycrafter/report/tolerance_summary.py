@@ -144,6 +144,8 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         assumed.append(angles)
     # Three figures, so that a design at 0.997 does not read as a perfect 1.00.
     said = [f"The perfectly built design has a Strehl ratio of {advice.design_strehl:.3g}."]
+    if result.grid.own_focus:
+        said.append("Field curvature and tilt of the focal plane are not counted.")
     if assumed:
         said.append(f"Assumes {' and '.join(assumed)}.")
         said.append(ALIGNMENT_ERROR_WORDS)
@@ -465,8 +467,10 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
             f"<b>Tilted focal plane</b>: up to {advice.focal_tilt_90_mrad:.1f} mrad, which puts "
             f"the edge of the field {advice.edge_defocus_90_um:.0f} µm out of focus (the design's "
             f"own field curvature: {advice.focal_flatness_design_um:.0f} µm). Tilting the detector "
-            "or sample can take it out." + _tilt_and_blur_words(advice)
+            "or sample can take it out."
         )
+    if math.isfinite(advice.other_way_median):
+        also.append(_other_way_words(advice))
     if math.isfinite(advice.axis_shift_90_um) and advice.axis_shift_90_um >= 1.0:
         also.append(
             f"<b>Shifted image</b>: up to {advice.axis_shift_90_um:.0f} µm sideways on the axis. "
@@ -477,14 +481,23 @@ def _tiers(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str, 
     return must, care, "".join(f"<p>{item}</p>" for item in relaxed_items), also
 
 
-def _tilt_and_blur_words(advice: ToleranceAdvice) -> str:
-    """How much of the loss is that tilt, and how much blur (#642)."""
-    if not math.isfinite(advice.untilted_median):
-        return ""
+def _other_way_words(advice: ToleranceAdvice) -> str:
+    """What the builds reach judged the other way, on one flat plane or each scan point in its own
+    focus (#642, #646), as HTML."""
+    reached = (
+        f"9 in 10 builds reach {advice.other_way_nine_in_ten:.2f} (not "
+        f"{advice.nine_in_ten_strehl:.2f}) and the typical build {advice.other_way_median:.2f} (not "
+        f"{advice.median_strehl:.2f})"
+    )
+    if advice.ignores_field_curvature:
+        return (
+            "<b>If the focal plane must be flat</b>: this report does not count field curvature or "
+            f"tilt. On one flat plane, as for a camera or a thin sample, {reached}."
+        )
     return (
-        f" With it taken out of every build, 9 in 10 reach {advice.untilted_nine_in_ten:.2f} "
-        f"(not {advice.nine_in_ten_strehl:.2f}) and the typical build {advice.untilted_median:.2f} "
-        f"(not {advice.median_strehl:.2f}); the rest of the loss is blur."
+        "<b>If the focal plane may be curved or tilted</b>: this report judges the image on one flat "
+        f"plane. With each point of the field in its own focus, as in thick tissue, {reached}; the "
+        "rest of the loss is blur."
     )
 
 

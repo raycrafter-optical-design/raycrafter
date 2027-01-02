@@ -108,30 +108,30 @@ def test_a_wave_refocused_is_the_wave_traced_there(parabolas):
         assert moved.strehl(True)[0] == pytest.approx(traced.strehl(True)[0], abs=1e-3)
 
 
-def test_tilting_the_plane_takes_out_the_tilt_and_not_the_blur(parabolas):
+def test_its_own_focus_takes_out_the_tilt_and_not_the_blur(parabolas):
     """The scan mirror's tilt mostly tilts the focal plane; a parabola's blurs every field."""
     grid = field_grid(parabolas)
-    design = evaluate_build(parabolas, grid, {}, with_tilted_plane=True).worst_strehl
+    design = evaluate_build(parabolas, grid, {}, with_other_way=True).worst_strehl
     of_scanner = evaluate_build(
-        parabolas, grid, {0: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_tilted_plane=True
+        parabolas, grid, {0: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_other_way=True
     )
     assert of_scanner.focal_tilt_mrad > 5.0
     assert of_scanner.worst_strehl < design - 0.1
-    assert of_scanner.tilted_plane_strehl > design - 0.03
+    assert of_scanner.other_way_strehl > design - 0.03
     of_parabola = evaluate_build(
-        parabolas, grid, {1: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_tilted_plane=True
+        parabolas, grid, {1: ElementErrors(tilt_x_deg=1.0 / 6.0)}, with_other_way=True
     )
-    assert of_parabola.worst_strehl <= of_parabola.tilted_plane_strehl < design - 0.2
+    assert of_parabola.worst_strehl <= of_parabola.other_way_strehl < design - 0.2
 
 
-def test_the_analysis_holds_the_plan_and_the_tilted_plane(parabolas, monkeypatch):
+def test_the_analysis_holds_the_plan_and_the_other_way_of_judging(parabolas, monkeypatch):
     monkeypatch.setattr(tolerance_adjustments, "TRACED_BUILDS", 3)
     state = replace(parabolas, tolerances=replace(parabolas.tolerances, monte_carlo_builds=6))
     told = []
     result = run_tolerance_analysis(state, lambda fraction, text: told.append(fraction))
     assert result.adjustments is not None and result.to_dict()["adjustments"]["adjustments"]
     advice = advise(result)
-    assert advice.untilted_median >= advice.median_strehl
+    assert advice.other_way_median >= advice.median_strehl
     assert told == sorted(told) and told[-1] == 1.0
 
 

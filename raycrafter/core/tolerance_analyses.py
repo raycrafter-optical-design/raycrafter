@@ -229,8 +229,8 @@ class MonteCarloResult:
     # Of each build, how far the object was moved to focus it from where the build put it, less the
     # design's own (um), where every build is focused by it (``FieldGrid.sets_object``); empty where not.
     object_change_um: np.ndarray = field(default_factory=lambda: np.empty(0))
-    # Of each build, the worst Strehl ratio with the plane judged tilted to fit it (#642)
-    tilted_plane_strehl: np.ndarray = field(default_factory=lambda: np.empty(0))
+    # Of each build, the worst Strehl ratio judged the other way (``BuildResult.other_way_strehl``)
+    other_way_strehl: np.ndarray = field(default_factory=lambda: np.empty(0))
 
     @property
     def builds(self) -> int:
@@ -267,7 +267,7 @@ class MonteCarloResult:
             "refocus_um": self.refocus_um,
             "image_plane_shift_um": self.image_shift_um,
             "worst_light_through": self.worst_through,
-            "worst_strehl_on_tilted_plane": self.tilted_plane_strehl,
+            "worst_strehl_judged_the_other_way": self.other_way_strehl,
         }
         if self.object_change_um.size:
             quantities["object_change_um"] = self.object_change_um
@@ -445,7 +445,7 @@ def evaluate_errors(
         gaps = compensator_gap_indices(chosen)
     grid = field_grid(state, state.tolerances.wavelengths_nm)
     design = evaluate_build(state, grid, {}, gaps)
-    build = evaluate_build(state, grid, errors, gaps, with_tilted_plane=True)
+    build = evaluate_build(state, grid, errors, gaps, with_other_way=True)
     notes = _source_notes(state, errors.get(SOURCE_INDEX, ElementErrors()))
     return {
         "errors": {
@@ -695,10 +695,10 @@ class _Work:
         self.report(min(1.0, self.done / self.total), self.text)
 
 
-def _evaluate(state, grid, errors, gaps, with_tilted_plane=False) -> BuildResult | None:
+def _evaluate(state, grid, errors, gaps, with_other_way=False) -> BuildResult | None:
     """A build, or None if its errors are impossible (e.g. a lens with no glass left)."""
     try:
-        return evaluate_build(state, grid, errors, gaps, with_tilted_plane)
+        return evaluate_build(state, grid, errors, gaps, with_other_way)
     except ValueError:
         return None
 
@@ -712,7 +712,7 @@ class _Evaluating:
 
 
 def _evaluated(shared: _Evaluating, build: tuple) -> BuildResult | None:
-    """``_evaluate`` of a build: its errors, the gaps to shim, and perhaps ``with_tilted_plane``."""
+    """``_evaluate`` of a build: its errors, the gaps to shim, and perhaps ``with_other_way``."""
     return _evaluate(shared.state, shared.grid, *build)
 
 
@@ -999,9 +999,7 @@ def _monte_carlo_result(
         ).reshape(builds, len(gaps)),
         vignetted=np.array([True if r is None else r.vignetted for r in results]),
         worst_through=np.array([_through(r) for r in results]),
-        tilted_plane_strehl=np.array(
-            [0.0 if r is None else r.tilted_plane_strehl for r in results]
-        ),
+        other_way_strehl=np.array([0.0 if r is None else r.other_way_strehl for r in results]),
         object_change_um=(
             each(lambda r: (r.object_change_mm - nominal.object_change_mm) * 1e3)
             if grid.sets_object

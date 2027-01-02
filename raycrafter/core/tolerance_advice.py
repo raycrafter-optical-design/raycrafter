@@ -126,10 +126,12 @@ class ToleranceAdvice:
     # where that was not simulated
     fine_nine_in_ten: float = float("nan")
     fine_median: float = float("nan")
-    # As ``nine_in_ten_strehl`` and ``median_strehl``, with the plane judged tilted to fit each build
-    # (#642): the rest of the loss is blur
-    untilted_nine_in_ten: float = float("nan")
-    untilted_median: float = float("nan")
+    # True: each scan point was judged at its own best focus, so that field curvature and tilt do
+    # not count; False: all on one flat plane (#646)
+    ignores_field_curvature: bool = False
+    # As ``nine_in_ten_strehl`` and ``median_strehl``, judged the other way of those two
+    other_way_nine_in_ten: float = float("nan")
+    other_way_median: float = float("nan")
     focal_tilt_90_mrad: float = float("nan")
     edge_defocus_90_um: float = float("nan")  # what that tilt puts the edge of the field out
     focal_flatness_design_um: float = float("nan")
@@ -185,6 +187,7 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
         focal_flatness_design_um=design.focal_flatness_um,
         half_field_mm=design.half_field_mm,
         design_through=design.worst_through,
+        ignores_field_curvature=result.grid.own_focus,
     )
     if share is None or monte_carlo is None:
         return advice
@@ -194,8 +197,8 @@ def advise(result: ToleranceResult) -> ToleranceAdvice:
     if result.fine_alignment is not None:
         advice.fine_nine_in_ten = _percentile(result.fine_alignment.worst_strehl, 10)
         advice.fine_median = _percentile(result.fine_alignment.worst_strehl, 50)
-    advice.untilted_nine_in_ten = _percentile(monte_carlo.tilted_plane_strehl, 10)
-    advice.untilted_median = _percentile(monte_carlo.tilted_plane_strehl, 50)
+    advice.other_way_nine_in_ten = _percentile(monte_carlo.other_way_strehl, 10)
+    advice.other_way_median = _percentile(monte_carlo.other_way_strehl, 50)
     tilt = _largest_90(monte_carlo.focal_tilt_mrad)
     advice.focal_tilt_90_mrad = tilt
     advice.edge_defocus_90_um = tilt * design.half_field_mm  # mrad x mm = um

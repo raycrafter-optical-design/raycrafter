@@ -77,10 +77,11 @@ class BuildModel:
         Of the light, that each ray stands for (by light and ray; 1 in all for each light).
     tilts : ndarray
         Two tilts across the pupil for each light, of 1 wave RMS, at right angles.
-    each_focused : bool
-        True if the focus is set again for each light, False if one setting serves them all.
+    focus_groups : ndarray of int
+        The number of the group each light is in: the lights of a group share a setting of the focus.
+        All zero where one setting serves them all, all different where each has its own.
     evenly : bool
-        True if the one setting is where the worst light is best (an image plane); False for the
+        True if a group's setting is where its worst light is best (an image plane); False for the
         least mean square error (an expander's spacing).
     """
 
@@ -90,7 +91,7 @@ class BuildModel:
     focus: np.ndarray
     share: np.ndarray
     tilts: np.ndarray
-    each_focused: bool = False
+    focus_groups: np.ndarray
     evenly: bool = True
     _products: np.ndarray = field(init=False, repr=False)
 
@@ -100,13 +101,15 @@ class BuildModel:
         products = np.einsum("alr,blr->lab", shared, self.parts)
         with_focus = np.einsum("alr,lr->la", shared, self.focus)
         of_focus = np.einsum("lr,lr,lr->l", self.focus, self.focus, self.share)
-        if self.each_focused:
-            products = products - np.einsum("la,lb,l->lab", with_focus, with_focus, 1.0 / of_focus)
-            self._products = products.mean(axis=0)
-        else:
-            total = with_focus.sum(axis=0)
-            taken = np.outer(total, total) / of_focus.sum()
-            self._products = (products.sum(axis=0) - taken) / len(self.focus)
+        left = products.sum(axis=0)
+        for group in self._groups():
+            total = with_focus[group].sum(axis=0)
+            left = left - np.outer(total, total) / of_focus[group].sum()
+        self._products = left / len(self.focus)
+
+    def _groups(self) -> list[np.ndarray]:
+        """The lights of each of ``focus_groups``, by number."""
+        return [np.flatnonzero(self.focus_groups == each) for each in np.unique(self.focus_groups)]
 
     def draw(self, builds: int, generator: np.random.Generator) -> np.ndarray:
         """Random errors, each evenly within its tolerance: a row for each build."""
@@ -247,15 +250,14 @@ class BuildModel:
         square = np.einsum("blr,blr,lr->bl", waves, waves, self.share)
         crossed = np.einsum("blr,lr,lr->bl", waves, self.focus, self.share)
         of_focus = np.einsum("lr,lr,lr->l", self.focus, self.focus, self.share)
-        if self.each_focused:
-            shift = -crossed / of_focus
-            travel = shift[:, lights // 2]
-        else:
-            if self.evenly:
-                travel = _best_for_the_worst(square, crossed, of_focus)
+        shift = np.empty_like(square)
+        for group in self._groups():
+            if len(group) > 1 and self.evenly:
+                of_group = _best_for_the_worst(square[:, group], crossed[:, group], of_focus[group])
             else:
-                travel = -crossed.sum(axis=1) / of_focus.sum()
-            shift = np.repeat(travel[:, None], lights, axis=1)
+                of_group = -crossed[:, group].sum(axis=1) / of_focus[group].sum()
+            shift[:, group] = of_group[:, None]
+        travel = shift[:, lights // 2]
         if focus_error_mm is not None:
             shift = shift + focus_error_mm[:, None]
         error = square + 2.0 * crossed * shift + of_focus * shift**2
@@ -425,6 +427,7 @@ def _model(
         focus=np.ones_like(share),
         share=share,
         tilts=_tilts(design.cosines, share),
+        focus_groups=np.zeros(len(share), dtype=int),
     )
     return model, design
 
@@ -440,7 +443,9 @@ def _tilts(cosines: np.ndarray, share: np.ndarray) -> np.ndarray:
     return np.stack([first, second], axis=1)
 
 
-def _finished(model: BuildModel, focus: np.ndarray, **settings: bool) -> BuildModel:
+def _finished(
+    model: BuildModel, focus: np.ndarray, focus_groups: np.ndarray, evenly: bool = True
+) -> BuildModel:
     return BuildModel(
         model.coordinates,
         model.tolerance,
@@ -448,7 +453,8 @@ def _finished(model: BuildModel, focus: np.ndarray, **settings: bool) -> BuildMo
         focus,
         model.share,
         model.tilts,
-        **settings,
+        focus_groups,
+        evenly,
     )
 
 
@@ -459,7 +465,10 @@ def imaging_model(
     moves: Sequence[Coordinate],
     rays_of: tuple[int, int] = FEW_RAYS,
 ) -> BuildModel:
-    """The model of a design with an image: ``grid``'s fields, the image plane refocused.
+    """The model of a design with an image: ``grid``'s fields, the image plane refocused, for all of
+    them together or for each point by itself (``FieldGrid.own_focus``). A point's own focus is where
+    its error is smallest: the brightest, where the analysis looks too, is as good or better
+    (``own_focus``), so a poor image comes out a little too low.
 
     Parameters
     ----------
@@ -482,7 +491,10 @@ def imaging_model(
         focus[number] = np.where(model.share[number] > 0.0, left, 0.0) / (
             light.wavelength_nm * 1e-6
         )
-    return _finished(model, focus)
+    groups = np.zeros(len(grid.lights), dtype=int)
+    if grid.own_focus:
+        groups = np.arange(len(grid.lights)) % len(grid.points)
+    return _finished(model, focus, groups)
 
 
 def expander_model(
@@ -498,4 +510,5 @@ def expander_model(
     focus: Coordinate = (spacing_gap, "gap_mm")
     model, _ = _model(state, lights, terms, [*moves, focus], collimated=True)
     travel = model.parts[1 + model.coordinates.index(focus)]
-    return _finished(model, travel, each_focused=not one_spacing, evenly=False)
+    groups = np.zeros(len(lights), dtype=int) if one_spacing else np.arange(len(lights))
+    return _finished(model, travel, groups, evenly=False)

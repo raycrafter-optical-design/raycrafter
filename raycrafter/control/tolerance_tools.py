@@ -219,8 +219,10 @@ class ToleranceTools:
         must / care / relaxed, shims with the gap change covering 90 and 95 % of builds (helps
         false: it need not be adjustable; at_limit_share: builds at the end of the range tried),
         focal-plane tilt and edge defocus, image shift, refocus_range_90_um: the focus travel
-        from where the build puts the image plane; untilted_nine_in_ten and untilted_median: the
-        builds with the tilt of the focal plane taken out, the rest of the loss being blur),
+        from where the build puts the image plane; ignores_field_curvature: true if each scan point was
+        judged at its own best focus, so that field curvature and tilt do not count, false if all
+        were on one flat plane; other_way_nine_in_ten and other_way_median: the builds judged the
+        other way of those two),
         adjustments (which few parts to make adjustable, travel and precision in degrees or mm, and
         what builds then reach; null if builds lose too little to ask), fine_alignment (as
         monte_carlo, which has the mirrors' angles as coarse alignment leaves them, but after fine

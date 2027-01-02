@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -583,6 +583,11 @@ choose, as Zemax's plot, else -1 to 1) and
   of 219 rays a light, no cache: 4 ms a result on most benches (131 designs: 90 % under 10 ms), 0.1 to 0.2 s where a
   field is aimed at a stop inside a patent objective (the aiming; its MTF takes 2.6 s), on top of each settled update of
   each such plot in view. Not in: encircled energy, star test, image simulation, status bar.
+- `c.own_focus` (#646): a fld point judged at its own best focus, so field curvature and tilt are no blur; one shift for x and y
+  (astigmatism counts) and for wavelengths used together. `at_own_focus(waves)` -> `FocusedPoint`: RMS at its smallest, Strehl at
+  its highest (another place with strong astigmatism; `brightest_place`, shared with `c.far_field`), `shift_mm` from the RMS one (bow,
+  tilt). Nothing traced; 4 ms, some 16 with the search (Strehl < 0.8). `OS.ignore_field_curvature` (None: where a mirror scans) is
+  read only through `ignores_field_curvature(state)`. Tests: `test_own_focus` `test_tolerance_own_focus`.
 - `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
   the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, `airy_half_widths_urad` (x, y: an ellipse with a cylinder), FWHM
   along x and y (NaN under Strehl 0.1), `strehl_refocused`, `rms_refocused_waves`, `vergence_x_dioptres`, `vergence_y_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a

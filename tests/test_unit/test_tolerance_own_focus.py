@@ -1,0 +1,106 @@
+"""The tolerance analysis with each scan point judged at its own best focus (#646)."""
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from raycrafter.core import own_focus
+from raycrafter.core.aberrated_lens import from_waves
+from raycrafter.core.build_model import imaging_model
+from raycrafter.core.placement import make_paraxial_lens
+from raycrafter.core.state import BeamField, OpticalState
+from raycrafter.core.tolerance_advice import advise
+from raycrafter.core.tolerance_analyses import run_tolerance_analysis
+from raycrafter.core.tolerance_terms import error_terms
+from raycrafter.core.tolerancing import evaluate_build, field_grid
+from raycrafter.report.tolerance_report import build_tolerance_report
+
+WAVELENGTH_NM = 632.8
+
+
+def lens_with(aberrations: dict[str, float], ignore: bool | None) -> OpticalState:
+    """An ideal lens with these Seidel aberrations (waves, at the edge of a +/- 5 degree field),
+    a little wider than the beam, so that it cuts none of it."""
+    lens = make_paraxial_lens(
+        100.0, 10.0, diameter_mm=10.0, aberrations=from_waves(aberrations, 5.0, WAVELENGTH_NM)
+    )
+    beams = [
+        BeamField(diameter_mm=9.8, wavelength_nm=WAVELENGTH_NM, angle_deg=angle)
+        for angle in (0.0, 5.0)
+    ]
+    return OpticalState(
+        elements=[lens],
+        fields=beams,
+        source_z=10.0,
+        image_z=110.0,
+        source_gap_locked=False,
+        ignore_field_curvature=ignore,
+    )
+
+
+def test_field_curvature_counts_or_not_as_chosen():
+    flat, free = (lens_with({"W220": 1.0}, ignore) for ignore in (False, True))
+    on_a_plane = evaluate_build(flat, field_grid(flat), {}, with_other_way=True)
+    in_focus = evaluate_build(free, field_grid(free), {}, with_other_way=True)
+    assert on_a_plane.worst_strehl < 0.5
+    assert in_focus.worst_strehl == pytest.approx(1.0, abs=2e-3)
+    # Each says what the other would
+    assert on_a_plane.other_way_strehl == pytest.approx(in_focus.worst_strehl, abs=1e-6)
+    assert in_focus.other_way_strehl == pytest.approx(on_a_plane.worst_strehl, abs=1e-6)
+    # The focal surface is measured all the same
+    assert in_focus.focal_flatness_um == pytest.approx(on_a_plane.focal_flatness_um)
+    assert in_focus.focal_flatness_um > 300.0
+
+
+def test_astigmatism_counts_either_way():
+    state = lens_with({"W222": 1.0}, True)
+    assert evaluate_build(state, field_grid(state), {}).worst_strehl < 0.45
+
+
+def test_nothing_changes_on_a_bench_without_scanners_until_it_is_chosen():
+    untouched, flat = (lens_with({"W220": 0.5, "W131": 0.3}, ignore) for ignore in (None, False))
+    first = evaluate_build(untouched, field_grid(untouched), {})
+    second = evaluate_build(flat, field_grid(flat), {})
+    np.testing.assert_array_equal(first.strehl, second.strehl)
+
+
+def test_wavelengths_share_each_points_focus():
+    """A colour error along the axis is not taken out by judging each point by itself."""
+    state = lens_with({"W220": 1.0}, True)
+    grid = field_grid(state, [WAVELENGTH_NM, 532.0])
+    assert grid.own_focus and len(grid.lights) == 2 * len(grid.points)
+    model = imaging_model(state, grid, [], [])
+    groups = model.focus_groups.reshape(2, -1)
+    np.testing.assert_array_equal(groups[0], groups[1])
+    assert len(set(groups[0])) == len(grid.points)
+
+
+def test_the_fast_builds_judge_as_the_traced_ones_do():
+    state = lens_with({"W220": 1.0, "W222": 0.3, "W131": 0.2}, True)
+    grid = field_grid(state)
+    model = imaging_model(state, grid, error_terms(state, []), [])
+    nothing = np.zeros((1, len(model.coordinates)))
+    fast = model.strehl_of_lights(nothing)[0]
+    traced = evaluate_build(state, grid, {}).strehl
+    np.testing.assert_allclose(fast, traced, atol=0.01)
+    assert model.worst_strehl(nothing)[0][0] == pytest.approx(traced.min(), abs=0.01)
+
+
+def test_the_report_says_how_it_judged_and_what_the_other_way_gives():
+    state = lens_with({"W220": 0.6}, True)
+    tolerances = replace(state.tolerances, monte_carlo_builds=4)
+    state = replace(state, tolerances=tolerances)
+    result = run_tolerance_analysis(state)
+    advice = advise(result)
+    assert advice.ignores_field_curvature
+    assert advice.median_strehl > advice.other_way_median + 0.2
+    assert result.to_dict()["nominal"]["ignores_field_curvature"] is True
+    page = build_tolerance_report(result)
+    assert "Field curvature and tilt of the focal plane are not counted" in page
+    assert "If the focal plane must be flat" in page
+    flat = replace(state)
+    own_focus.set_ignore_field_curvature(flat, False)
+    page = build_tolerance_report(run_tolerance_analysis(flat))
+    assert "tilt of the focal plane are not counted" not in page
+    assert "may be curved or tilted" in page

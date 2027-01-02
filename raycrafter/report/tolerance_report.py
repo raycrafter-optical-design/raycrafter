@@ -512,7 +512,14 @@ def _method_html(result: ToleranceResult) -> str:
         "stands for the same area, as the window's Strehl ratio). A build scores its "
         "<b>worst</b> field.",
         f"<b>Compensators</b>: {compensators}. The plane is put where the worst field is "
-        "best (one plane for all), searched around each build's own focus. A shimmed gap is set "
+        "best (one plane for all), searched around each build's own focus. "
+        + (
+            "Each field is then judged at its own best focus, so field curvature and a tilted "
+            "focal plane do not count. "
+            if grid.own_focus
+            else ""
+        )
+        + "A shimmed gap is set "
         "for the smallest mean wavefront error over the fields, within ±2 mm and at least 0.1 mm "
         "from touching.",
         f"<b>Errors included</b>: {html.escape(errors)}. Decentre moves a whole lens across the "

@@ -48,7 +48,7 @@ FOCUS_CLOSER_LOOKS = 3
 EQUAL_FOCI_SHARE = 0.01  # peaks this near the brightest count as equal to it
 FOCUS_SEARCH_PIXELS = 33  # across ``PEAK_SEARCH_AIRY_RADII`` either side
 # Places tried for the focus that is best for the worst of several waves.
-COMMON_FOCUS_TRIALS = 401
+COMMON_FOCUS_TRIALS = 2001
 
 
 @dataclass(frozen=True)
@@ -88,7 +88,7 @@ def set_ignore_field_curvature(state: OpticalState, ignore: bool | None) -> None
 def best_common_focus_mm(waves: Sequence[PupilWave]) -> float:
     """How far to move one plane (mm) so that the largest wavefront variance of the waves is
     smallest (``PupilWave.focus_parabola``). NaN if none of them has light."""
-    parabolas = np.array([wave.focus_parabola() for wave in waves if wave.phase_mm.size > 3])
+    parabolas = np.array([wave.focus_parabola() for wave in waves if _has_light(wave)])
     if not parabolas.size:
         return float("nan")
     a, b, c = parabolas.T
@@ -118,7 +118,7 @@ def at_own_focus(waves: Sequence[PupilWave]) -> FocusedPoint:
         In the order of ``waves``.
     """
     nothing = np.full(len(waves), np.nan)
-    if any(wave.unavailable_reason or wave.phase_mm.size <= 3 for wave in waves):
+    if not all(map(_has_light, waves)):
         return FocusedPoint(nothing, nothing, float("nan"))
     shift_mm = best_common_focus_mm(waves)
     if not math.isfinite(shift_mm):
@@ -179,6 +179,11 @@ def thinned(wave: PupilWave) -> PupilWave:
         wave, row=wave.row[kept] // 2, column=wave.column[kept] // 2, quadrature=None, **each
     )
     return thin if thin.is_resolved else wave
+
+
+def _has_light(wave: PupilWave) -> bool:
+    """True if the wave has light, and enough rays for a fit."""
+    return not wave.unavailable_reason and wave.phase_mm.size > 3
 
 
 def _moved(wave: PupilWave, shift_mm: float) -> PupilWave:
