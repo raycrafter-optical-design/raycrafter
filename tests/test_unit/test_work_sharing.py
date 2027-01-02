@@ -6,6 +6,7 @@ import sys
 import time
 from collections import namedtuple
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import psutil
@@ -45,6 +46,13 @@ def die_in_a_worker(_context, number):
     if work_sharing.is_worker() and number == 2:
         os._exit(1)
     return number
+
+
+@pytest.fixture(autouse=True)
+def tests_on_the_path(monkeypatch):
+    """A worker imports these tests' functions, and not every installation has the repository on its
+    path."""
+    monkeypatch.setenv("PYTHONPATH", str(Path(__file__).parents[2]), prepend=os.pathsep)
 
 
 @pytest.fixture

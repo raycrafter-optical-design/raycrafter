@@ -169,6 +169,8 @@ def test_the_cubes_page_fits_the_smallest_window(application):
 def width_a_custom_glass_needs_px(application) -> int:
     """The narrowest bar that keeps the page of a cube of custom glass, whatever the font."""
     window = new_window(application)
+    window.resize(1900, 800)  # a window opens no wider than the screen, 800 px on Linux
+    application.processEvents()
     window.tools.choose_tool(Tool.ADD_BEAM_SPLITTER_CUBE)
     choose(window.context_bar.cube_settings.material_choice.material_box, "custom")
     application.processEvents()
