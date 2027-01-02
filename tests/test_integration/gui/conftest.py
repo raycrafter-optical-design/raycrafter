@@ -1,5 +1,6 @@
 """Fixtures for the GUI tests: build windows off screen and drive them from code."""
 
+import gc
 import os
 import sys
 from pathlib import Path
@@ -160,3 +161,15 @@ def keep_windows_alive():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(MainWindow, "__init__", init_and_keep)
         yield
+
+
+@pytest.fixture(scope="module", autouse=True)
+def free_what_tests_leave():
+    """Free what a file's tests leave behind, once they are done.
+
+    Objects that refer to each other, with their rays and pictures, are freed only when Python looks
+    through all objects. The more there are, the less often it does, and ``OPENED_WINDOWS`` makes them
+    many: a process then grew to 13 GB, and GitHub's machines stopped without a word.
+    """
+    yield
+    gc.collect()
