@@ -491,10 +491,11 @@ def _take_footnotes(row: list[Figure], names: Sequence[str], drawn: Sequence[boo
     and give them as the row's note, each once: after the names of the designs it is about, unless
     it is about all that have the plot (``drawn``)."""
     notes: dict[str, list[str]] = {}
-    for figure, name in zip(row, names):
+    for figure, name, is_drawn in zip(row, names, drawn):
         for text in list(figure.texts):
             if text.get_position()[1] < 0.5:  # not a caption at the top
-                notes.setdefault(text.get_text(), []).append(name)
+                if is_drawn and text.get_text():
+                    notes.setdefault(text.get_text(), []).append(name)
                 text.remove()
     lines = [
         note if len(about) >= sum(drawn) else f"{', '.join(about)}: {note}"

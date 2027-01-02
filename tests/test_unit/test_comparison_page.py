@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from raycrafter.core.availability import collects_light
 from raycrafter.core.field_sweep import compute_rms_vs_field
@@ -12,7 +13,7 @@ from raycrafter.core.model import OpticalModel
 from raycrafter.report import comparison, comparison_charts, comparison_metrics, comparison_rays
 from raycrafter.report.chart_specs import rms_vs_field_chart
 from raycrafter.report.charts import DASHED
-from raycrafter.report.comparison import ComparedDesign, build_comparison_html
+from raycrafter.report.comparison import ComparedDesign, _take_footnotes, build_comparison_html
 from raycrafter.report.comparison_metrics import SearchFigures
 
 WORST = comparison_metrics.STREHL
@@ -176,3 +177,20 @@ def test_the_field_curvatures_all_start_at_0_however_the_designs_are_focused():
         curves[1][1]
     )
     assert "own focus on the axis" in comparison._field_curvature_key(row)
+
+
+def test_a_footnote_names_its_designs_unless_it_is_about_all_that_are_drawn():
+    def figure(note: str) -> Figure:
+        drawing = Figure()
+        drawing.text(0.01, 0.01, note)
+        return drawing
+
+    names = ["A", "B", "C"]
+    row = [figure("Framed"), figure(""), figure("Framed")]
+    assert _take_footnotes(row, names, [True] * 3) == "<span>A, C: Framed</span>"
+    assert not any(drawing.texts for drawing in row)
+    # B has no plot: its note is not one more for a note that C, which has one, does not share
+    row = [figure("Framed"), figure("Framed"), figure("")]
+    assert _take_footnotes(row, names, [True, False, True]) == "<span>A: Framed</span>"
+    row = [figure("Framed"), figure(""), figure("Framed")]
+    assert _take_footnotes(row, names, [True, False, True]) == "<span>Framed</span>"
