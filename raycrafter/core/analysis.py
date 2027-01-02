@@ -31,6 +31,7 @@ from optiland.surfaces import Surface
 from raycrafter.core import (
     aiming,
     detector,
+    fold_path,
     grid_trace,
     obstructions,
     pupil_fit,
@@ -89,6 +90,7 @@ from raycrafter.core.state import (
     OpticalState,
     PlacedAperture,
     PlacedCubeSection,
+    PlacedLens,
     PlacedMirror,
     VignettingFactors,
 )
@@ -352,11 +354,43 @@ def _ray_paths(state: OpticalState, optic: Optic, which: slice) -> RayPaths:
             coordinate[surface_index + 1 :, ray_index] = np.nan
 
     _skip_planes_out_of_order(state, z_local, x_local, y_local)
+    z_local, x_local, y_local = _with_turn_in_objective(
+        state, optic, which, (z_local, x_local, y_local)
+    )
 
     # Shift z so that the first surface sits at the first lens (or the start of the axis).
     first_vertex_z = first_vertex_local_z(state, optic)
     z_absolute = z_local - first_vertex_z + state.first_surface_z()
     return RayPaths(z=z_absolute, y=y_local, x=x_local)
+
+
+def _with_turn_in_objective(
+    state: OpticalState, optic: Optic, which: slice, rows: tuple[np.ndarray, ...]
+) -> tuple[np.ndarray, ...]:
+    """The drawn rays (z, x, y) with a row more, where a datasheet objective in a medium it is not made
+    for turned them: it records them at its front face, where they are bent again
+    (``objective_optiland.ObjectiveToSample``). Not with a mirror or a cube behind it, whose rows are
+    counted (``scene.rays_in_space``): the rays are then drawn straight to the front face."""
+    for index, element in enumerate(state.elements):
+        if not (isinstance(element, PlacedLens) and element.is_objective_to_sample):
+            continue
+        if any(fold.element_index > index for fold in fold_path.folds(state)):
+            continue
+        number = state.surface_range(index)[0]
+        surface = optic.surfaces.surfaces[number]
+        turned_at = surface.interaction_model.turned_at
+        if turned_at is None:
+            continue
+        x, y, z = turned_at[:, which]
+        system = surface.geometry.cs
+        places = (z + float(system.z), x + float(system.x), y + float(system.y))
+        # The row in front of this one has a ray that is blocked before the objective
+        rows = tuple(
+            np.insert(row, number, np.where(np.isfinite(row[number - 1]), place, np.nan), axis=0)
+            for row, place in zip(rows, places)
+        )
+        break
+    return rows
 
 
 def _skip_planes_out_of_order(

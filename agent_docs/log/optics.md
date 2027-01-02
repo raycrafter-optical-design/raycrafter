@@ -560,3 +560,12 @@ X: a field of `AplanaticObjective`: a second flag for one thing, which a flip of
 D: nothing is changed. Galvo pair and Plossls, fast mirror 10 deg, beam 4.2 mm off the middle of a 12 mm objective: RMS 0.106 waves in front, 0.101 in water, 0.095 in air (Strehl 0.65, 0.68, 0.71).
 W: the cone is then tilted, and moving the sample along z takes out C (1 + t^2) along the tilt for C across it (t its tangent). So focus also cancels or adds astigmatism. Only the focus term does it: the front's own wave, with sqrt(n^2 - p^2) in place of r^2 as focus, gives 0.68 and 0.71; for a beam on the middle all agree to 0.001.
 N: `test_refocusing_light_off_the_middle_of_the_back_aperture_costs_astigmatism` has the closed form.
+
+### 270102 A water objective in air focuses outside its housing (#648, Rob)
+D: in a medium other than its own, a turned objective has a real front: the datasheet's index inside, refraction at a flat face the working distance from the focus. In the right medium nothing changes. No working distance stated: the one drawn (`UNSTATED_WORKING_DISTANCE`).
+W: n f with the gap's n put the focus of a 12 mm water objective with 3 mm of WD 1 mm inside it in air; a real one's moves in by about a millimetre. The same tracing gives the wrong medium's spherical aberration (5 waves there).
+X: filling the gap with the objective's medium when it is placed: Rob decided against it (261207, `c.immersion`). X: a second surface for the front: many places count one surface for an ideal lens.
+N: the unturned objective (light from the sample) still takes its datasheet's index whatever the gap holds, with the warning.
+
+### 270102 The bench shows where a scan's beams move least (Rob)
+D: a key plane, "least beam walk", that an objective's back aperture snaps to; its F is tagged "F, back aperture", and the blades are drawn. W: Rob had to place the objective by the footprint plot: aberrations of the scan optics put the plane 13 mm short of 1f on his bench.

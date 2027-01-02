@@ -11,14 +11,35 @@ import pytest
 from raycrafter.api import Bench
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import two_photon_light
+from raycrafter.core.analysis import trace_fast
 from raycrafter.core.collection_phantom import source_problem
-from raycrafter.core.element_drawing import objective_shape, objective_side_text
+from raycrafter.core.element_drawing import (
+    gap_outline,
+    lens_outline,
+    objective_shape,
+    objective_side_text,
+)
+from raycrafter.core.examples import galvo_pair_scan_tube_catalogue
 from raycrafter.core.focal_bow import sample_scale
+from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.immersion import immersion_warnings
+from raycrafter.core.key_planes import (
+    BACK_APERTURE_ANCHOR,
+    LEAST_WALK,
+    REAR_FOCAL,
+    KeyPlane,
+    least_walk_at_objective,
+    least_walk_plane,
+    new_element_anchors,
+    snap,
+    takes,
+    targets,
+)
 from raycrafter.core.media import medium_index
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.objective import AplanaticObjective, trace_rays
 from raycrafter.core.objective_field_limit import AutomaticFieldLimit, FrontAperture
+from raycrafter.core.optic_builder import build_optic
 from raycrafter.core.overlays import compute_annotations
 from raycrafter.core.own_focus import at_own_focus
 from raycrafter.core.perturbation import ElementErrors, perturbed
@@ -411,3 +432,140 @@ def test_light_from_tissue_is_not_looked_for_behind_one_that_faces_the_sample():
     bench.set_tissue_phantom("ZINTER_2011_LS100")
     bench.flip_lens(0)
     assert "turn it round" in source_problem(bench.state())
+
+
+def water_objective_in(medium: str, working_distance_mm: float | None = 3.0) -> OpticalState:
+    state = bench_to_sample(
+        0.8,
+        13.0,
+        medium,
+        object_index=WATER,
+        datasheet={"working_distance_mm": working_distance_mm},
+    )
+    lens = state.elements[0]
+    state.image_z = lens.z + lens.objective.focus_behind_plane_mm(
+        medium_index(medium, WAVELENGTH_NM)
+    )
+    return state
+
+
+@pytest.mark.parametrize("working_distance_mm", [3.0, 0.5, None])
+def test_a_water_objective_in_air_still_focuses_outside_its_housing(working_distance_mm):
+    """At WD / n from its front near the axis, and steeper rays nearer, each bent at the flat front
+    by Snell's law: the spherical aberration is that of the closed form."""
+    state = water_objective_in("air", working_distance_mm)
+    (lens,) = state.elements
+    objective = lens.objective
+    front_z = objective_shape(lens).front_z
+    distance_mm = objective.drawn_working_distance_mm
+    assert state.image_z - front_z == pytest.approx(distance_mm / WATER, rel=1e-3)
+    optic = build_optic(state)
+    assert float(np.squeeze(optic.paraxial.f2())) == pytest.approx(FOCAL_LENGTH_MM, rel=1e-6)
+    focus = next(plane for plane in targets(state) if plane.kind == REAR_FOCAL)
+    assert focus.z_mm == pytest.approx(state.image_z, abs=1e-9)
+
+    (paths,) = trace_fast(state).paths
+    turned, front, image = (
+        np.stack([paths.z[row], paths.y[row]]) for row in (-3, -2, -1)
+    )  # a point more than the surfaces
+    assert front[0] == pytest.approx(front_z, abs=1e-9)
+    assert np.all(turned[0] < front_z)
+    sines = []
+    for start, end in ((turned, front), (front, image)):
+        step = end - start
+        sines.append(step[1] / np.hypot(*step))
+    assert sines[1] == pytest.approx(WATER * sines[0], abs=1e-9)
+    steep = np.abs(sines[1]) > 0.1  # not the ray on the axis
+    sine, height_mm = sines[1][steep], front[1][steep]
+    past_front_mm = -height_mm * np.sqrt(1.0 - sine**2) / sine
+    expected = distance_mm * np.sqrt((1.0 - sine**2) / (WATER**2 - sine**2))
+    assert past_front_mm == pytest.approx(expected, rel=1e-6)
+
+
+def test_the_wave_of_a_water_objective_in_air_is_the_closed_form():
+    """WD sqrt(n^2 - p^2) in water, less WD / n sqrt(1 - p^2) in air, with p the sine in air."""
+    state = water_objective_in("air")
+    (wave,) = trace_wavefronts(state, state.fields, 33)
+    sine = np.hypot(wave.cosine_l, wave.cosine_m)
+    form = 3.0 * np.sqrt(WATER**2 - sine**2) - 3.0 / WATER * np.sqrt(1.0 - sine**2)
+    difference = np.abs(wave.phase_mm - wave.phase_mm.mean()) - np.abs(form - form.mean())
+    assert np.ptp(form) > 5.0 * WAVELENGTH_NM * 1e-6
+    assert np.abs(difference).max() < 1e-3 * np.ptp(form)
+
+
+def test_the_right_medium_bends_nothing_at_the_front():
+    state = water_objective_in("Water")
+    assert state.image_z == pytest.approx(LENS_Z_MM + WATER * FOCAL_LENGTH_MM, abs=1e-9)
+    assert compute_psf(state).strehl == pytest.approx(1.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("flipped", [True, False])
+def test_a_medium_is_drawn_from_the_front_of_the_objective(flipped):
+    """Not from its principal plane, which is inside it."""
+    state = water_objective_in("Water")
+    lens = state.elements[0]
+    lens.flipped = flipped
+    shape = objective_shape(lens)
+    assert gap_outline(state, 0)[0].min() == pytest.approx(shape.end_z)
+    state.source_medium = "Water"
+    assert gap_outline(state, SOURCE_GAP_INDEX)[0].max() == pytest.approx(shape.start_z)
+
+
+def test_the_back_aperture_is_drawn():
+    lens = water_objective_in("Water").elements[0]
+    blades = lens_outline(lens).blades
+    assert len(blades) == 2
+    for z, y in blades:
+        assert z == pytest.approx(objective_shape(lens).back_z)
+        assert np.abs(y).min() == pytest.approx(0.8 * FOCAL_LENGTH_MM)
+
+
+def test_the_back_aperture_snaps_to_where_the_scanned_beams_move_least():
+    """The walk there is less than just in front of it and behind it, by RayCrafter's own trace of
+    an objective put there; and the plane does not depend on where the objective was."""
+    state = galvo_pair_scan_tube_catalogue()
+    state.elements.pop()  # an iris, in the way of the image plane below
+    (plane,) = least_walk_plane(state)
+    lens = make_objective(AplanaticObjective(12.0, 0.8, WATER), plane.z_mm + 12.4, to_sample=True)
+    found = snap(lens.z, new_element_anchors(state, lens), targets(state), 1.0)
+    assert found is not None
+    front_z, anchor, on = found
+    assert front_z + back_aperture_behind_mm(lens) == pytest.approx(plane.z_mm, abs=1e-9)
+    assert anchor.name == "its F, back aperture"
+    assert on.kind == LEAST_WALK
+
+    def walk_mm(z_mm: float) -> float:
+        bench = copy.deepcopy(state)
+        bench.image_z = z_mm
+        middle = bench.rays_per_field // 2
+        paths = trace_fast(bench).paths
+        middles = np.array([[each.x[-1, middle], each.y[-1, middle]] for each in paths])
+        return float(np.hypot(*(middles - middles.mean(axis=0)).T).max())
+
+    at_plane = walk_mm(plane.z_mm)
+    assert at_plane == pytest.approx(float(plane.owner.split(", ")[1].split()[0]), abs=0.05)
+    assert at_plane < walk_mm(plane.z_mm - 5.0)
+    assert at_plane < walk_mm(plane.z_mm + 5.0)
+
+    lens.z = front_z + 7.0
+    state.elements.append(lens)
+    (again,) = least_walk_plane(state, (len(state.elements) - 1,))
+    assert again.z_mm == pytest.approx(plane.z_mm, abs=1e-9)
+    assert least_walk_at_objective(state) == [again]
+
+
+def test_there_is_no_least_beam_walk_without_a_scan():
+    assert least_walk_plane(water_objective_in("Water")) == []
+
+
+def test_only_what_belongs_there_goes_on_the_least_beam_walk():
+    plane = KeyPlane(100.0, LEAST_WALK, (0,), LEAST_WALK)
+    lens = water_objective_in("Water").elements[0]
+    state = galvo_pair_scan_tube_catalogue()
+    taken = [each.name for each in new_element_anchors(state, lens) if takes(plane, each)]
+    assert taken == ["its F, back aperture"]
+    elsewhere = make_objective(
+        AplanaticObjective(9.0, 0.8, WATER, pupil_distance_mm=5.0), 50.0, to_sample=True
+    )
+    (anchor,) = (each for each in new_element_anchors(state, elsewhere) if takes(plane, each))
+    assert (anchor.name, anchor.offset_mm) == (BACK_APERTURE_ANCHOR, -5.0)

@@ -40,7 +40,6 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from raycrafter import palette
-from raycrafter.core.element_drawing import OBJECTIVE_UNSTATED_WORKING_DISTANCE
 from raycrafter.core.objective import AplanaticObjective, TracedRays
 from raycrafter.core.objective_field_limit import FieldFalloff, FrontAperture, cone_directions
 from raycrafter.gui.style import serif_family
@@ -198,8 +197,7 @@ def objective_drawing(objective: AplanaticObjective, area: QRectF) -> ObjectiveD
 
     working_distance_mm = objective.working_distance_mm
     if working_distance_mm is None:  # as the side view draws it
-        front_mm = OBJECTIVE_UNSTATED_WORKING_DISTANCE * objective.front_limit_distance_mm
-        front_x = sample_x + max(front_mm * scale, MIN_GAP_PX)
+        front_x = sample_x + max(objective.drawn_working_distance_mm * scale, MIN_GAP_PX)
     else:
         front_x = place(working_distance_mm, WORKING_DISTANCE)
 

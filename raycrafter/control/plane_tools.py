@@ -51,9 +51,17 @@ class PlaneTools:
         vertex: for an offset o, ``front_z_mm = plane z_mm - o`` (e.g. an objective's rear
         focal plane on a tube lens's focal point). A black-box scan lens also has "its scan
         plane", where its vendor puts the scan mirror: put that, not "its F", on a scanner.
+
+        With a scan, ``kind`` "least beam walk" is where behind the lenses the scanned beams move
+        least across the light (its ``owner`` says how far): put an objective's back aperture there, the
+        anchor named so or a lens's "its F". With large scan angles it is well short of 1f.
         """
         state = self.model.state
-        planes = [*key_planes.all_focal_planes(state), *key_planes.foci(state)]
+        planes = [
+            *key_planes.all_focal_planes(state),
+            *key_planes.foci(state),
+            *key_planes.least_walk_at_objective(state),
+        ]
         return {
             "planes": [
                 {

@@ -72,7 +72,12 @@ from raycrafter.core.mirror_optiland import (
     give_off_axis_parabola,
     give_tilted_mirror,
 )
-from raycrafter.core.model_glass import ZemaxModelGlass, d_line_numbers_of_e_line_glass
+from raycrafter.core.model_glass import (
+    D_LINE_UM,
+    ZemaxModelGlass,
+    d_line_numbers_of_e_line_glass,
+)
+from raycrafter.core.objective import AplanaticObjective
 from raycrafter.core.objective_optiland import give_objective, give_objective_to_sample
 from raycrafter.core.optic_apertures import (
     RIM_TOLERANCE_MM,
@@ -557,7 +562,11 @@ def _add_surfaces(optic: Optic, state: OpticalState, wavelength_um: float) -> No
                 is_stop=is_stop,
                 **medium,
             )
-            give_objective_to_sample(optic.surfaces.surfaces[surface_index], element.objective)
+            give_objective_to_sample(
+                optic.surfaces.surfaces[surface_index],
+                element.objective,
+                objective_medium_is_wrong(element.objective, _medium_behind(state, element)),
+            )
             surface_index += 1
             continue
 
@@ -734,6 +743,17 @@ def _material(name: str) -> dict[str, BaseMaterial]:
     """The setting of ``surfaces.add`` for the material behind a surface. Optiland uses air
     when none is given, and rejects ``material=None``."""
     return {} if name == "air" else {"material": glass(name)}
+
+
+# How far the index at the front of a datasheet objective, at the d line, may differ from the
+# datasheet's (1.33 and 1.515 are rounded; the Immersion tool's water is 1.3334).
+OBJECTIVE_INDEX_TOLERANCE = 0.005
+
+
+def objective_medium_is_wrong(objective: AplanaticObjective, medium: str) -> bool:
+    """Whether a medium at the front of a datasheet objective is not the one it is made for."""
+    index = 1.0 if medium == "air" else float(np.ravel(glass(medium).n(D_LINE_UM))[0])
+    return abs(index - objective.object_index) > OBJECTIVE_INDEX_TOLERANCE
 
 
 def _mirror_medium_index(state: OpticalState, mirror: PlacedMirror, wavelength_um: float) -> float:

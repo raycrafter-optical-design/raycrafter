@@ -875,8 +875,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   edit's `ValueError` in the status bar for `STATUS_MESSAGE_MS`.
 
 ## Rules and pitfalls
-- Add tools return to Move after placing (`ToolActions.on_placement_finished`); only the
-  Immersion tool stays active.
+- Add tools return to Move after placing (`ToolActions.on_placement_finished`); the
+  Immersion tool after it has filled a gap (`fill_clicked_gap`; Rob, 2027-01-02: a further click filled another by accident).
 - One thing is selected at a time: an element, the detector, the image plane
   (`SV.image_surface.selected`) or a filled gap (`SV.media.selected_gap`).
 - A new element kind (checklist step 6 in README): `Tool` + `TOOL_DETAILS` + icon, a context

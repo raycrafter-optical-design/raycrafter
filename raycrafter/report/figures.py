@@ -75,7 +75,7 @@ from raycrafter.core.plot_geometry import (
     spot_view_half_width_um,
     vignetting_curves,
 )
-from raycrafter.core.scan_map import compute_scan_map
+from raycrafter.core.scan_map import GRID_SIZES, compute_scan_map
 from raycrafter.core.scan_view import scan_views
 from raycrafter.core.spots import airy_ring
 from raycrafter.core.state import OpticalState
@@ -1033,7 +1033,7 @@ def _draw_plot(state: OpticalState, kind: str, fill_beams: bool, choices: PlotCh
     if kind == "scan_map":
         from raycrafter.report import scan_map_report  # here: it imports this module
 
-        return scan_map_report.draw_scan_map(compute_scan_map(state))
+        return scan_map_report.draw_scan_map(compute_scan_map(state, GRID_SIZES[1]))
     if kind in ("two_photon", "two_photon_scan"):
         from raycrafter.report import two_photon_figures  # here: it imports this module
 

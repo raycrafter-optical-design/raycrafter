@@ -182,13 +182,14 @@ def same_map_field_index(state: OpticalState) -> int:
 def compute_scan_map_both_ways(state: OpticalState) -> tuple[ScanMapResult, ScanMapResult | None]:
     """The map as the bench is judged, with what each cell's error is made of, and the same the other
     way: with field curvature and tilt counted if the first leaves them out, and left out if not
-    (``own_focus``). None for the other where there is none: no map, or no focus to judge at."""
-    shown = compute_scan_map(state, with_sources=True)
+    (``own_focus``). None for the other where there is none: no map, or no focus to judge at. On the
+    fine grid (Rob): a report has room for it."""
+    shown = compute_scan_map(state, GRID_SIZES[1], with_sources=True)
     if shown.unavailable_reason:
         return shown, None
     turned = copy.copy(state)
     turned.ignore_field_curvature = not ignores_field_curvature(evaluated_state(state))
-    other = compute_scan_map(turned, with_sources=True)
+    other = compute_scan_map(turned, GRID_SIZES[1], with_sources=True)
     return shown, (other if other.at_own_foci != shown.at_own_foci else None)
 
 

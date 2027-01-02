@@ -75,7 +75,11 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   its own rays and `opd_mm` for the wavefront. Not a stop (its stop is its back aperture).
   Turned round (`PlacedLens.flipped`, `is_objective_to_sample`, #648): parallel light to a sample n f behind it, n
   the gap's; `accepts_to_sample` has the limits, the back aperture then in front (`stop.back_aperture_behind_mm` < 0),
-  the field limit asked of the ray travelled backwards. Collimated light in only (converging: paraxially right). `c.objective_field_limit`:
+  the field limit asked of the ray travelled backwards. Collimated light in only (converging: paraxially right).
+  In a medium it is not made for (`optic_builder.objective_medium_is_wrong`) the light goes in the datasheet's index up to
+  the flat front face (`AplanaticObjective.front_behind_plane_mm`) and is refracted there: the focus stays outside the
+  housing, WD n' / n from it, with the spherical aberration. Its rays are then recorded at the front; `turned_at` keeps
+  where they turned, which `c.analysis._with_turn_in_objective` adds to the drawn rays. `c.objective_field_limit`:
   `FrontAperture`, `FieldFalloff` (PCHIP of share against height), `calibrate_front_aperture`,
   `AutomaticFieldLimit` (the default of a new objective from the GUI, tools and API; the core
   dataclass's own default is None). Read `AplanaticObjective.applied_field_limit`, not

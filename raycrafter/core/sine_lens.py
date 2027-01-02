@@ -51,9 +51,12 @@ class SineThinLens(ThinLensInteractionModel):
 
     def interact_real_rays(self, rays: Any) -> Any:
         """Bend each ray, and add its path beside that of the axis."""
+        return self.send_to_focus(rays, np.asarray(self.material_post.n(rays.w), dtype=float))
+
+    def send_to_focus(self, rays: Any, after: np.ndarray) -> Any:
+        """The same into a medium of index ``after``."""
         focal_mm = float(np.ravel(np.asarray(self.f, dtype=float))[0])
         before = np.asarray(self.material_pre.n(rays.w), dtype=float)
-        after = np.asarray(self.material_post.n(rays.w), dtype=float)
         x, y = np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)
         at_x = focal_mm * before * np.asarray(rays.L, dtype=float)  # in the focal plane
         at_y = focal_mm * before * np.asarray(rays.M, dtype=float)

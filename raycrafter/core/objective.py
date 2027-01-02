@@ -130,6 +130,11 @@ OBJECTIVE_PROVENANCE = "datasheet-only"
 _LIMIT_TOLERANCE = 1e-12
 
 
+# The front is taken to be at this share of the longest working distance the NA allows, where the
+# datasheet gives none.
+UNSTATED_WORKING_DISTANCE = 0.25
+
+
 @dataclass(frozen=True)
 # Note: the exit pupil position follows the sine mapping for an image index n' of 1. With n' != 1
 # (the gap behind filled with a medium) and the default pupil distance f, the NA cone slides across
@@ -229,6 +234,25 @@ class AplanaticObjective:
         sphere: anything in object space in front of it is crossed before the sphere (the limit
         of the working distance and of a front aperture's distance)."""
         return self.object_sphere_radius_mm * math.sqrt(1.0 - self.sin_theta_max**2)
+
+    @property
+    def drawn_working_distance_mm(self) -> float:
+        """The working distance, or where the datasheet gives none a share
+        (``UNSTATED_WORKING_DISTANCE``) of the longest the NA allows."""
+        if self.working_distance_mm is not None:
+            return self.working_distance_mm
+        return UNSTATED_WORKING_DISTANCE * self.front_limit_distance_mm
+
+    @property
+    def front_behind_plane_mm(self) -> float:
+        """How far the front face is from the principal plane, towards the sample."""
+        return self.object_sphere_radius_mm - self.drawn_working_distance_mm
+
+    def focus_behind_plane_mm(self, index_outside: float) -> float:
+        """How far the paraxial focus is from the principal plane with a medium of this index at the
+        front, in place of the objective's own: the light is bent at the flat front face."""
+        outside_mm = self.drawn_working_distance_mm * index_outside / self.object_index
+        return self.front_behind_plane_mm + outside_mm
 
     @property
     def automatic_front_aperture(self) -> FrontAperture:

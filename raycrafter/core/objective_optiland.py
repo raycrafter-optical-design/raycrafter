@@ -28,8 +28,13 @@ would use the medium's index; ``interaction_paraxial`` makes it use the matrix.
 **Turned round** (``ObjectiveToSample``, #648), for light on its way to the sample, the objective is the
 ideal lens that obeys the sine condition (``sine_lens.SineThinLens``, on a flat surface at the principal
 plane), which adds no wavefront error of its own, with the objective's limits
-(``AplanaticObjective.accepts_to_sample``). The medium behind it is then the gap's: its focus is n f
-behind the principal plane, with the gap's own n.
+(``AplanaticObjective.accepts_to_sample``). Its focus is n f behind the principal plane, with the
+gap's own n where that is the medium the objective is made for.
+
+**In another medium** (a water objective in air) the focus moves, but stays outside the objective: what is
+inside the housing does not change. The light goes as it is meant to up to the flat front face, the working
+distance from the focus, and is bent there into the medium of the gap. Near the axis the focus is then
+WD n' / n from the front, for the steeper rays less in air: the spherical aberration of a wrong immersion.
 
 It has no Qt code.
 """
@@ -156,17 +161,25 @@ class AplanaticInteractionModel(BaseInteractionModel):
 class ObjectiveToSample(SineThinLens):
     """The objective turned round: light goes to the sample (see the module docstring)."""
 
-    def __init__(self, parent_surface: Any, objective: AplanaticObjective) -> None:
+    def __init__(
+        self, parent_surface: Any, objective: AplanaticObjective, wrong_medium: bool = False
+    ) -> None:
         super().__init__(parent_surface, objective.focal_length_mm, is_reflective=False)
         self.objective = objective
+        self.wrong_medium = wrong_medium
+        self.turned_at: np.ndarray | None = None  # (3, rays) of the last trace, in a wrong medium
 
     def interact_real_rays(self, rays: Any) -> Any:
-        """Send each ray to its point in the sample; stop those the objective's limits stop."""
+        """Send each ray to its point in the sample; stop those the objective's limits stop. With
+        another medium at the front than the objective is made for, each is bent there again, and
+        goes on from the front face (``turned_at`` keeps where the objective turned it)."""
         index_before = np.asarray(self.material_pre.n(rays.w), dtype=float)
-        index_behind = np.asarray(self.material_post.n(rays.w), dtype=float)
+        index_outside = np.asarray(self.material_post.n(rays.w), dtype=float)
+        index_behind = np.asarray(self.index_inside(index_outside), dtype=float)
         positions = np.column_stack([np.array(rays.x, dtype=float), np.array(rays.y, dtype=float)])
         arriving = np.column_stack([np.array(getattr(rays, name), dtype=float) for name in "LMN"])
-        rays = super().interact_real_rays(rays)
+        rays = self.send_to_focus(rays, index_behind)
+        self.turned_at = None
         leaving = np.column_stack([np.asarray(getattr(rays, name), dtype=float) for name in "LM"])
         count = len(positions)
         accepted = self.objective.accepts_to_sample(
@@ -179,13 +192,64 @@ class ObjectiveToSample(SineThinLens):
             np.broadcast_to(index_behind, count),
         )
         rays.i = np.where(accepted, rays.i, 0.0)
+        if self.wrong_medium:
+            self._leave_by_the_front(rays, index_behind, index_outside)
+        return rays
+
+    def index_inside(self, index_outside: Any) -> Any:
+        """The index the light is in up to the front face: the datasheet's, or that of the medium
+        in the gap where it is the one the datasheet means."""
+        return self.objective.object_index if self.wrong_medium else index_outside
+
+    def _leave_by_the_front(self, rays: Any, inside: np.ndarray, outside: np.ndarray) -> None:
+        """Take the rays on to the flat front face, and bend them there into the medium outside."""
+        self.turned_at = np.array([rays.x, rays.y, rays.z], dtype=float)
+        path_mm = (self.objective.front_behind_plane_mm - rays.z) / rays.N
+        rays.x, rays.y = rays.x + path_mm * rays.L, rays.y + path_mm * rays.M
+        rays.z = np.full_like(rays.z, self.objective.front_behind_plane_mm)
+        rays.opd = rays.opd + inside * path_mm
+        ratio = inside / outside
+        cos_x, cos_y = ratio * rays.L, ratio * rays.M
+        cos_z_squared = 1.0 - cos_x**2 - cos_y**2
+        reflected = ~(cos_z_squared > 0.0)  # all of it, back into the objective
+        rays.L, rays.M = np.where(reflected, 0.0, cos_x), np.where(reflected, 0.0, cos_y)
+        rays.N = np.sqrt(np.where(reflected, 1.0, cos_z_squared))
+        rays.i = np.where(reflected, 0.0, rays.i)
+
+    def paraxial_matrix(self, wavelength_um: float) -> np.ndarray:
+        """The 2x2 matrix ``(y, u)`` -> ``(y, u)`` at the principal plane. With another medium at the
+        front the rays are those outside, carried back to this plane: the focus is then
+        ``AplanaticObjective.focus_behind_plane_mm`` behind it."""
+        before, outside = (
+            float(np.ravel(np.asarray(material.n(wavelength_um), dtype=float))[0])
+            for material in (self.material_pre, self.material_post)
+        )
+        power = 1.0 / self.objective.focal_length_mm
+        shift_mm = 0.0  # of the height, for each unit of n u behind the lens
+        if self.wrong_medium:
+            inside = float(self.index_inside(outside))
+            shift_mm = self.objective.front_behind_plane_mm * (1.0 / inside - 1.0 / outside)
+        return np.array(
+            [
+                [1.0 - shift_mm * power, shift_mm * before],
+                [-power / outside, before / outside],
+            ]
+        )
+
+    def interact_paraxial_rays(self, rays: Any) -> Any:
+        """Paraxial rays by ``paraxial_matrix``."""
+        (a, b), (c, d) = self.paraxial_matrix(float(np.ravel(np.asarray(rays.w, dtype=float))[0]))
+        rays.y, rays.u = a * rays.y + b * rays.u, c * rays.y + d * rays.u
         return rays
 
 
-def give_objective_to_sample(surface: Any, objective: AplanaticObjective) -> None:
+def give_objective_to_sample(
+    surface: Any, objective: AplanaticObjective, wrong_medium: bool = False
+) -> None:
     """Make an Optiland paraxial surface of the objective's focal length, at its principal plane, the
-    objective turned round, for light that goes to the sample."""
-    surface.interaction_model = ObjectiveToSample(surface, objective)
+    objective turned round, for light that goes to the sample. ``wrong_medium``: the gap behind it
+    does not hold the medium it is made for (``immersion.objective_medium_is_wrong``)."""
+    surface.interaction_model = ObjectiveToSample(surface, objective, wrong_medium)
 
 
 def give_objective(surface: Any, objective: AplanaticObjective) -> None:

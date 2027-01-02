@@ -234,6 +234,9 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   (#365) or aperture (#23): `clear_rectangle_half_sides_mm` (turned with the lens) is the opening, `inside_opening` tests points;
   the footprint diagram and back aperture results carry `rectangle_half_sides_mm`, drawn by
   `plot_geometry.opening_outline`.
+- `c.key_planes.least_walk_plane`: where behind the last lens the scanned beams' middles move least (minimax from their
+  mean, over the bench's fields), with what is dragged and all behind it left out. Takes only `Anchor.takes_scanned_beams`:
+  a back aperture, a lens's F, an aperture or mirror itself. `least_walk_at_objective` for `get_key_planes`.
 - `c.key_planes`: focal points of each lens or asm (`all_focal_planes`, `lens_unit`: a telescope's eyepiece
   and eye are units of their own, its lenses none if it has mirrors, #459; `is_nearly_afocal`: none for an asm
   1000x longer than its strongest lens), foci of the

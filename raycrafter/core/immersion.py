@@ -29,6 +29,7 @@ from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.materials import AIR, WATER, material_label
 from raycrafter.core.media import medium_index
 from raycrafter.core.model_glass import D_LINE_UM
+from raycrafter.core.optic_builder import OBJECTIVE_INDEX_TOLERANCE, objective_medium_is_wrong
 from raycrafter.core.prescription import model_glass_of_line
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens
 from raycrafter.core.zmx_media import medium_for_glass
@@ -147,22 +148,17 @@ def immersion_warnings(state: OpticalState) -> list[str]:
     return warnings
 
 
-# How far the index of the gap in front of a datasheet objective, at the d line, may differ from
-# the datasheet's (a datasheet's 1.33 or 1.515 is rounded; the Immersion tool's water is 1.3334).
-OBJECTIVE_INDEX_TOLERANCE = 0.005
-
-
 def _objective_warning(state: OpticalState, index: int, objective_lens: PlacedLens) -> str | None:
     """A sentence if the gap on a datasheet objective's front holds a medium whose index is not
     the datasheet's (#355), or its back is in that medium as well, else None. The objective has
     no medium of its own: its mapping is for the index the datasheet gives, as the lens file of
     a catalogue immersion design is for its model water. Turned round its front is behind it, and
-    the light comes to its focus n f behind it with the n of that gap, whatever that is."""
+    another medium there moves the focus and aberrates it (``objective_optiland``)."""
     assert objective_lens.objective is not None
     wanted = objective_lens.objective.object_index
     held = state.medium_behind(object_side_gap(state, index))
     held_index = medium_index(held, D_LINE_UM * 1000)
-    if abs(held_index - wanted) <= OBJECTIVE_INDEX_TOLERANCE:
+    if not objective_medium_is_wrong(objective_lens.objective, held):
         return _medium_behind_too_warning(state, index, objective_lens.name)
     how = (
         "leave it air"

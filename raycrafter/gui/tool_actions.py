@@ -40,8 +40,8 @@ Choosing a tool shows its settings in the context bar and starts it:
   is; the body is drawn out in front of it to the object's working distance.
 - Immersion: the gap under the pointer is outlined in the colour of the medium chosen in the
   context bar, and a click fills it with that medium
-  (``raycrafter.gui.medium_graphics``). The tool stays active, so several gaps can be filled
-  in a row, until Escape, V or another tool ends it. With Move, a click in a filled gap
+  (``raycrafter.gui.medium_graphics``). Move is then active again, so that a further
+  click does not fill another gap (``fill_clicked_gap``). With Move, a click in a filled gap
   selects it, and the bar shows and changes its medium; Delete empties it
   (``remove_selected_medium``). The gap's right-click menu has the media too
   (``add_medium_menu``). Air is offered in neither: a medium is removed as other things are.
@@ -180,7 +180,7 @@ class ToolActions:
         self.bar.rectangle_tilt_settings.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.window_settings.tilt.tilt_changed.connect(self.on_plate_tilt_changed)
         self.bar.medium_settings.medium_changed.connect(self.on_medium_changed)
-        window.side_view.media.gap_clicked.connect(self.fill_gap)
+        window.side_view.media.gap_clicked.connect(self.fill_clicked_gap)
         window.side_view.media.medium_selected.connect(self.on_medium_selected)
         window.side_view.detector_selected.connect(self.on_detector_selected)
         window.side_view.image_selected.connect(self.on_image_selected)
@@ -726,6 +726,12 @@ class ToolActions:
             f"Click a gap to fill it with {material_in_text(medium)}. Esc ends."
         )
 
+    def fill_clicked_gap(self, gap_index: int) -> None:
+        """The Immersion tool's click fills one gap. Then back to Move: a further click would fill
+        another by accident (Rob)."""
+        if self.fill_gap(gap_index):
+            self.choose_tool(Tool.MOVE)
+
     def on_medium_changed(self, medium: str) -> None:
         """The context bar's medium: the one the Immersion tool fills with, or the selected
         gap's."""
@@ -736,8 +742,8 @@ class ToolActions:
         if gap_index is not None:
             self.fill_gap(gap_index, medium)
 
-    def fill_gap(self, gap_index: int, medium: str | None = None) -> None:
-        """Fill a gap with a medium (default: the context bar's), or say why not."""
+    def fill_gap(self, gap_index: int, medium: str | None = None) -> bool:
+        """Fill a gap with a medium (default: the context bar's), or say why not. True if filled."""
         if medium is None:
             medium = self.bar.medium_settings.medium()
         try:
@@ -745,8 +751,9 @@ class ToolActions:
         except ValueError as error:
             self.window.statusBar().showMessage(str(error), STATUS_MESSAGE_MS)
             self.on_medium_selected(self.window.side_view.media.selected_gap)
-            return
+            return False
         self.window.request_update()
+        return True
 
     def remove_selected_medium(self) -> None:
         """Delete with a filled gap selected: empty it (back to air)."""
