@@ -35,6 +35,7 @@ from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.reference_sphere import carried
 from raycrafter.core.state import AnyField, BeamField, EvaluatedState, OpticalState, PlacedMirror
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text
+from raycrafter.core.thin_lens_note import thin_lens_note
 from raycrafter.core.wavefront import (
     DIFFRACTION_LIMIT_RMS_WAVES,
     DIFFRACTION_LIMIT_STREHL,
@@ -113,6 +114,7 @@ class ScanMapResult:
     unavailable_reason: str = ""
     sheet: FocalSheet | None = None
     at_own_foci: bool = False
+    thin_lens_note: str = ""  # also the first of the notes (``thin_lens_note``)
     sources: list[dict[str, float]] = field(default_factory=list)
 
     def values(self, view: str) -> np.ndarray:
@@ -252,6 +254,9 @@ def compute_scan_map(
         result.sources = _sources(state, lights, waves, quality)
     with_strehl = np.flatnonzero(np.isfinite(quality.strehl))
     result.notes = quality.notes(state, [lights[number] for number in with_strehl], result.sheet)
+    result.thin_lens_note = thin_lens_note(state, waves)
+    if result.thin_lens_note:
+        result.notes.insert(0, result.thin_lens_note)
     return result
 
 

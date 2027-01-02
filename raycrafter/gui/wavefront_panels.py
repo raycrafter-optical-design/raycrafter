@@ -411,7 +411,10 @@ class QualityVsFieldPanel(QWidget):
     def _show_sheet(self) -> None:
         """Beside the tick box, the spread of the foci of the plot shown."""
         result = self.shown_plot().result
-        self.own_focus.show_sheet(None if result is None else result.sheet)
+        note = ""  # the RMS spot is the rays', which a thin lens does nothing odd to
+        if isinstance(result, WavefrontVsFieldResult):
+            note = result.thin_lens_note
+        self.own_focus.show_sheet(None if result is None else result.sheet, note)
 
 
 def _peak_to_valley(values: np.ndarray) -> float:

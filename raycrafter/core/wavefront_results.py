@@ -48,6 +48,7 @@ from raycrafter.core.strehl_bound import (
     reported_strehl,
     strehl_upper_bound,
 )
+from raycrafter.core.thin_lens_note import thin_lens_note
 from raycrafter.core.wavefront import (
     FINE_PUPIL_SAMPLES,
     OUT_OF_FOCUS_NOTE,
@@ -140,6 +141,7 @@ class WavefrontVsFieldResult:
     strehl_bound: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
     # Where field curvature and tilt are not counted: the sheet the foci lie on (#646); else None
     sheet: FocalSheet | None = None
+    thin_lens_note: str = ""  # also the first of the notes (``thin_lens_note``)
 
 
 def compute_psf(
@@ -245,6 +247,9 @@ def compute_psf(
     if obstructions.has_spider_vanes(state):
         result.notes.append(VANES_PSF_NOTE)
     result.notes += rim_notes(state, [light], "psf")  # a rim's own diffraction (#581)
+    note = thin_lens_note(state, [wave])
+    if note:
+        result.notes.insert(0, note)
     return result
 
 
@@ -330,6 +335,9 @@ def compute_wavefront_vs_field(
     # wavelength, which has the fewest zones (``swept`` ends with it, angle by angle).
     summed = np.flatnonzero(np.isfinite(result.strehl).any(axis=0)) - angles.size
     result.notes += quality.notes(state, [swept[number] for number in summed], result.sheet)
+    result.thin_lens_note = thin_lens_note(state, waves)
+    if result.thin_lens_note:
+        result.notes.insert(0, result.thin_lens_note)
     return result
 
 

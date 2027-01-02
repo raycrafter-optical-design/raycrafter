@@ -120,7 +120,7 @@ class ScanMapPanel(PicturePanel):
     def show_result(self, result: ScanMapResult) -> None:
         """Draw a map; with none, the title says why."""
         self.result = result
-        self.own_focus.show_sheet(result.sheet)
+        self.own_focus.show_sheet(result.sheet, result.thin_lens_note)
         self.redraw()
 
     def redraw(self) -> None:

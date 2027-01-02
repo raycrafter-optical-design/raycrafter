@@ -19,7 +19,8 @@ from raycrafter.core.own_focus import (
     ignores_field_curvature,
 )
 from raycrafter.core.state import OpticalState
-from raycrafter.gui.style import check_box
+from raycrafter.core.thin_lens_note import THIN_LENS_SHORT
+from raycrafter.gui.style import check_box, notes_tooltip
 
 
 class OwnFocusRow(QWidget):
@@ -50,8 +51,11 @@ class OwnFocusRow(QWidget):
         """Tick the box as the design is judged."""
         self.box.setChecked(ignores_field_curvature(state))
 
-    def show_sheet(self, sheet: FocalSheet | None) -> None:
-        """Say how far the foci spread, where that is large."""
+    def show_sheet(self, sheet: FocalSheet | None, thin_lens_note: str = "") -> None:
+        """Say how far the foci spread, where that is large; or, as it matters more and there is
+        room for one, that the last lens hides aberrations (``core.thin_lens_note``)."""
         large = sheet is not None and sheet.is_large
-        self.warning.setText(f"Bow {sheet.at_sample_um:.0f} \u00b5m" if sheet and large else "")
-        self.warning.setToolTip(sheet.text if sheet and large else "")
+        text = f"Bow {sheet.at_sample_um:.0f} \u00b5m" if sheet and large else ""
+        self.warning.setText(THIN_LENS_SHORT if thin_lens_note else text)
+        notes = [thin_lens_note, sheet.text if sheet and large else ""]
+        self.warning.setToolTip(notes_tooltip(note for note in notes if note))

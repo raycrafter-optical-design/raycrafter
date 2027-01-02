@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.reference_sphere` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.error_sources` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.reference_sphere` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.error_sources` `c.thin_lens_note` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -975,6 +975,7 @@ add `airy_radius_name`.
   Takes the design itself or cut off: `evaluated_state` first, `evaluation_plane` says so (figures: `figures.add_evaluation_caption`). `same_map_field_index`: the first fld with the same map, so that the window
   does not work it out again for another position. `judge_waves` traces steep flds again `FINE_FIELDS_AT_ONCE` at a time and drops their waves once judged (`_judge_some`): memory does not grow with the grid.
   `compute_scan_map_both_ways` (#647): as the bench is judged and with curvature and tilt counted the other way (None if no focus), with `sources`; for the web report's tick box only (page JSON: `maps`, `box`).
+- `c.thin_lens_note`: `thin_lens_note(state, waves)`, the note (first of the PSF's, curve's and map's notes; `thin_lens_note` on the last two) where the last lens is a strong ideal thin one that hides aberrations (tangent law: each step of the error x cos^3; mean under 0.97, RMS over 0.03 waves). Beams only; not for `sine_condition` lenses.
 - `c.error_sources` (#647): `error_sources(wave)` -> {"astigmatism": RMS waves, ...} of a wave with points (`wavefront_results.with_points`), moved to where it is judged (`carried`): Zernike kinds made independent over the
   light there is (QR over `nodes`), so their squares add up to `rms_waves`^2, cut or Gaussian too; = `zernike`'s terms for a whole uniform pupil only. `source_lines`: the largest three, for the hover.
   Also what every picture of it says: `cell_text`, `is_marked`, `cell_colour` (`palette.QUALITY_SCALE`, light = good; Strehl always 0 to 1), `ink_on` (4.5:1), `cell_value_lines`, `title_text`. Front ends: `Bench.scan_map`, `get_scan_map`,

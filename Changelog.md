@@ -21,6 +21,7 @@ Each release also has a release message on
 - **A curved focal plane is pointed out** ([#646](https://github.com/raycrafter-optical-design/raycrafter/issues/646)), counted or not, where it would bow by more than 10 µm in the sample: in the plots, comparisons, web reports and tolerance reports. It goes by your objective and tube lens where they are on the bench, else by ones of 15 mm and 200 mm.
 - **Searches ask what the focal plane must be** ([#646](https://github.com/raycrafter-optical-design/raycrafter/issues/646)): for a scan lens or a relay, *may be curved or tilted* or *must be flat*, and under *More choices* the *Largest bow* you accept. For a tube lens, whether it is for a camera or for scanning. Each design says how much its focal plane bows. For scripts and agents: `flat_field` and `largest_bow_um`.
 - **The web report's maps over a scan say what is wrong** ([#647](https://github.com/raycrafter-optical-design/raycrafter/issues/647)): rest on a cell to read what its error is mostly made of, such as *0.54 waves astigmatism*. A box switches both maps between counting field curvature and tilt and not.
+- **A warning where a paraxial lens flatters the light**: behind a strong one (a 12 mm lens standing in for an objective, say) part of the aberrations does not show. The Quality plots now say *Strehl reads high* there, and the notes of the reports say why.
 
 **Results that change**
 
