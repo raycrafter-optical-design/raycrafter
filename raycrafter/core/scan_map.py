@@ -385,15 +385,10 @@ def title_text(result: ScanMapResult, view: str) -> str:
     return ", ".join(parts)
 
 
-def legend_text(result: ScanMapResult, view: str) -> list[str]:
-    """What the marks on the cells mean, those that are there."""
-    lines = []
-    if is_marked(result, view).any():
-        limit = "0.8 or more" if view == STREHL else f"{DIFFRACTION_LIMIT_RMS_WAVES:.3f} or less"
-        lines.append(f"Framed: {limit}")
-    if result.vignetted.any():
-        lines.append(f"Corner missing: {CUT_TEXT}")
-    return lines
+def legend_text(result: ScanMapResult) -> list[str]:
+    """What the missing corners under the window's map mean, if there are any. The frames are not
+    explained there (Rob)."""
+    return [f"Corner missing: {CUT_TEXT}"] if result.vignetted.any() else []
 
 
 def axis_label(name: str) -> str:

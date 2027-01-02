@@ -5,9 +5,10 @@ import threading
 from dataclasses import replace
 
 import pytest
+from PyQt6.QtCore import QPoint
 from PyQt6.QtWidgets import QApplication, QStyleOptionComboBox
 
-from raycrafter.core import scanners
+from raycrafter.core import scan_map, scanners
 from raycrafter.core.examples import (
     galvo_pair_scan_tube_catalogue,
     parabolic_scan_engine,
@@ -86,6 +87,24 @@ def test_the_finer_grid(window):
     panel.grid_buttons.button(1).setChecked(True)
     wait_for(panel, 90.0)
     assert len(panel.texts) == 81
+
+
+def test_the_values_buttons_are_where_and_as_those_of_the_quality_tab(window):
+    """Rob: the same order, at the right end of the row; the frames are not explained below."""
+    panel = window.scan_map_panel
+    window.show_tab(panel)
+    settle(window)
+    wait_for(panel)
+    names = [button.text() for button in panel.view_buttons.buttons()]
+    assert names == [button.text() for button in window.quality_panel.buttons.buttons()][-2:]
+    assert panel.view == STREHL
+    left = [
+        group.buttons()[0].mapToGlobal(QPoint(0, 0)).x()
+        for group in (panel.grid_buttons, panel.view_buttons)
+    ]
+    assert left[0] < left[1]
+    assert scan_map.is_marked(panel.result, STREHL).any()
+    assert not any("Framed" in line for line in scan_map.legend_text(panel.result))
 
 
 def test_the_tab_is_there_only_for_a_scan_in_two_directions(window):

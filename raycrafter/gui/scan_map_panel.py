@@ -22,7 +22,8 @@ from raycrafter import palette
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_map import (
     GRID_SIZES,
-    VIEWS,
+    RMS_WAVEFRONT,
+    STREHL,
     ScanMapResult,
     angle_ticks,
     axis_label,
@@ -43,6 +44,8 @@ from raycrafter.gui.own_focus_row import OwnFocusRow
 from raycrafter.gui.star_panels import PicturePanel
 from raycrafter.gui.style import notes_tooltip, plot_choices
 
+# In the order, and at the end of the row, that the "Quality" tab has them
+VIEW_NAMES = (RMS_WAVEFRONT, STREHL)
 GRID_NAMES = tuple(f"{size} × {size}" for size in GRID_SIZES)
 LARGEST_TEXT_PX, SMALLEST_TEXT_PX = 13, 7
 TEXT_SHARE = 0.86  # of a cell's width that its value may take
@@ -63,8 +66,9 @@ class ScanMapPanel(PicturePanel):
         self.own_focus = OwnFocusRow()
         self.layout().insertWidget(1, self.own_focus)  # over the map
         row = page_row(self.controls)
-        row.addWidget(plot_choices(self.view_buttons, VIEWS))
         row.addWidget(plot_choices(self.grid_buttons, GRID_NAMES))
+        row.addWidget(plot_choices(self.view_buttons, VIEW_NAMES))
+        self.choose(STREHL)
         self.view_buttons.idToggled.connect(self._on_view_toggled)
         self.grid_buttons.idToggled.connect(self._on_grid_toggled)
         self.result: ScanMapResult | None = None
@@ -85,11 +89,11 @@ class ScanMapPanel(PicturePanel):
     @property
     def view(self) -> str:
         """The value shown, one of ``scan_map.VIEWS``."""
-        return VIEWS[self.view_buttons.checkedId()]
+        return VIEW_NAMES[self.view_buttons.checkedId()]
 
     def choose(self, view: str) -> None:
         """Show one of ``scan_map.VIEWS``, as if its button were clicked."""
-        self.view_buttons.button(VIEWS.index(view)).setChecked(True)
+        self.view_buttons.button(VIEW_NAMES.index(view)).setChecked(True)
 
     @property
     def grid_size(self) -> int:
@@ -151,7 +155,7 @@ class ScanMapPanel(PicturePanel):
             padding=0,
         )
         plane = [result.evaluation_plane] if result.evaluation_plane else []
-        self.notes.show_notes([*plane, *legend_text(result, view), *result.notes])
+        self.notes.show_notes([*plane, *legend_text(result), *result.notes])
         self.notes.setToolTip(notes_tooltip([*plane, *result.notes]))
         self._fit_texts()
 
