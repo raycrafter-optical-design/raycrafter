@@ -6,7 +6,7 @@ Tests (#375): gui `test_scanning_mirror` (the Scan box, flds and list).
 Tests: unit `test_scaled_slider` `test_compile_notice` `test_splash` `test_view_3d` `test_gui_conventions`
 `test_recent_files`; all of
 `tests/test_integration/gui/` (fixtures in its `conftest.py`, shared helpers `helpers.py`, one
-file per area: ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
+file per area (on a Mac the pretend screen is 1920 x 1200, `offscreen_screen.json`: Qt's 800 px is too narrow): ipython, placing, gaps, gaps_window, assemblies, fields, lens_browser, side_view, files, undo,
 report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions, instruments, fold_mirrors, windows_media, objective_gui, objective_sketch, detector, drop_downs, stop, key_planes, sweeps, footprint_diagram, focal_rays, field_editor_fit, field_settings, named_designs, teaching, lessons, focus_notice, safety_net, availability, image_surface, tolerancing, update_notice, cad_install, windows_shortcuts, tissue_phantom, scattered_light, wavefront_panels, scan_map_panel, analysis_modes, star_pictures, telescope_tabs, eyepiece_tab, docked_views, return_pass_gui, folded_tags, agent_requests, lost_release, drag_work, bench_zoom). A new GUI test goes in its area's file.
 
 ## Layout of the window (MW)
@@ -45,7 +45,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   (R too); the source is changed by the editor's "Light" switch.
   Only explicit activation switches via the editor's Light combo. Short windows scroll the form.
 - Left: `ToolPalette` (`g.tool_palette`; `Tool` enum), floating over the window's left edge from just inside the context bar to a sliver above the bottom, over the footer (`palette_frame`). Top: `ContextBar` (`g.context_bar`;
-  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
+  per-tool pages, drawn in the title bar on macOS; `TitleTextHider` alone keeps the system's title text off it, also when Qt replaces the native window, as for the first 3D view: `test_title_text.py`). A page behind the bar's >> is hidden and ignores layout requests, so `_width_of_the_rest` first drops Qt's cached sizes (`_forget_old_size_hints`); a change made while hidden shows at the next resize. The footer (`MW.footer_row`) starts with the Spot/Wavefront split button and
   `MW.lock_focus_button` (a 20 px drawing in a 28 × 22 px button), then the status bar. Both are
   beside the status bar, not in it: a temporary message hides what a status bar holds.
 - Top 2/5: SV. Bottom 3/5: three panes (`MW.left_tabs` `middle_tabs` `right_tabs`, of `MW.panes`,
@@ -137,7 +137,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   `InstrumentActions.change_from_panel` (rebuild, one undo step per gesture). The curve before a new gesture is kept,
   dashed; `swept_input` moves the point only. An undo or an agent's edit leaves it open (`InstrumentActions.keeping_panel`). A refusal stands until the next change. The drawer leaves the plots uncovered
   (`CatalogueDrawer(leaves_plots=...)`), and a docked 3D view stands beside it (`DockedViews.make_room`).
-  Tests: gui `test_remote_focusing_panel`.
+  Tests: gui `test_remote_focusing_panel`. The list's dialog (`instrument_chooser`) gives the name over the
+  details room for the longest one, so its width does not depend on the choice.
 - `instrument_actions` (#377): `InstrumentActions` (`MW.instruments`): the Instruments menu (one entry per
   `c.instruments.KINDS`, `InstrumentDialog` for the inputs, its heading the kind's description or live
   `summary`. The Newtonian uses `newtonian_preview.NewtonianPreview` beside the form for both
@@ -244,7 +245,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   selected window; `ToolActions.on_window_changed` applies it like a mirror's (refusal to the
   status bar, the bar then shows the window as it is). `material_choice`: `MaterialChoice`,
   the material drop-down with "Custom (n, V)" boxes (index, Abbe number, d or e line) shared
-  by windows and media.
+  by windows and media. It emits `custom_shown` before the boxes appear and after they go: showing one lays the whole bar out at once, so what makes room for them (its drop-down, the cube's coating box) is narrowed first, or the page goes behind >> (#640).
 - Beam splitter cube (#592): `Tool.ADD_BEAM_SPLITTER_CUBE` in the wave plates' button's menu (`POLARISATION_FAMILY`; no key), `cube_actions`
   (`CubeActions`: ghost, page, edits; a cube of the way back shows and edits the first pass's), `cube_settings`
   (`CubeSettings`: size, split or polarising with its share or Tp and Rs in one slot, "in" and "back" straight or turned, "to" which side (greyed if never turned), glass, coating). Tests: gui `test_beam_splitter_cube_gui`.
@@ -320,7 +321,8 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
 - `lost_release` (#519): `mouse_button_is_down`, `release_line`, `forget_scene_drag`. `MW.is_dragging` ends a drag with
   no mouse button down (a dialog or menu that opens mid-drag keeps the release from the widget) by `end_drag` of
   what holds it, which reports the drag finished as a release does. GUI tests simulate drags without a button:
-  conftest's `simulated_drags_are_held` counts one as down.
+  conftest's `simulated_drags_are_held` counts one as down. pyqtgraph drops a mouse move within 10 ms of the
+  last (`mouseRateLimit`): a test whose drag is one movement sets it to 0 (`test_lock_focus_drag`, #640).
 - `mirror_graphics`: each scanning mirror's face faint at the ends of
   its scan (`MirrorGraphics`; `mirror_swing_outlines_mm`, #388; its face at rest is `lens_shapes`'). The folded view
   draws the same as the mirror's `thin_lines` ("swing", faint).

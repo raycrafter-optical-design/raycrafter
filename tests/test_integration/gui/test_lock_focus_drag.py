@@ -1,5 +1,6 @@
 """GUI tests: with "Lock focus" on, a dragged lens stands under the mouse after one movement."""
 
+import pyqtgraph as pg
 import pytest
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtTest import QTest
@@ -15,8 +16,12 @@ OBJECTIVE = "NIKON-CFI75-LWD16XW-JP2005189732-EX1"
 
 
 @pytest.fixture
-def window(application):
+def window(application, monkeypatch):
     """The objective with its back aperture to a parallel beam, and "Lock focus" on."""
+    # pyqtgraph drops a movement of the mouse that comes within 10 ms of the last, and here one
+    # comes with the press and the next is the test's one movement: on a machine fast enough
+    # there was no drag at all (#640). A hand is never that quick, so drop none.
+    monkeypatch.setitem(pg.CONFIG_OPTIONS, "mouseRateLimit", 0)
     window = MainWindow(OpticalModel(empty=True))
     window.resize(1440, 900)
     window.show()

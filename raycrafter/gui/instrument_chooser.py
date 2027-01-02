@@ -165,6 +165,8 @@ class InstrumentChooser(ScrollingDialog):
         for preset in kind.presets:
             self.list.addItem(preset.title)
         self.name_label = section_label("", TITLE_SIZE_PX)
+        # Large print: with wide text the longest name is wider than the column (#640)
+        self.name_label.setFixedWidth(self._widest_name_px())
         self.sketch = InstrumentSketch()
         self.shows_label = self._text(SHOWS_LINES)
         self.facts_label = self._text(max(len(preset.facts) for preset in kind.presets))
@@ -198,6 +200,15 @@ class InstrumentChooser(ScrollingDialog):
         self.list.currentRowChanged.connect(self._show)
         self.list.itemDoubleClicked.connect(lambda _item: self.accept())
         self.list.setCurrentRow(chosen)
+
+    def _widest_name_px(self) -> int:
+        """Room for any name, so that choosing one never changes the dialog's width."""
+        self.name_label.ensurePolished()  # its own font
+        widest_px = DETAIL_WIDTH_PX
+        for preset in self.kind.presets:
+            self.name_label.setText(preset.title)
+            widest_px = max(widest_px, self.name_label.sizeHint().width())
+        return widest_px
 
     def _text(self, lines: int) -> QLabel:
         """A paragraph with room for so many lines, so that nothing moves with the choice."""
