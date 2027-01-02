@@ -10,9 +10,12 @@ which line they follow (``scan_line``): "x swept, y at -10.00°".
 
 **x and y** (``axis_names``) are the directions in which the scanners move the beam, unfolded
 (``scanners.scan_direction``). Where that says too little, as two scanners move it the same way or one
-moves it at a slant, all go by their mirrors' names. The sign is that of the scan angle as it is set
-(``BeamField.scan_angles_deg``): a scanner that sends the light on to -y turns it towards -y at a
-positive angle.
+moves it at a slant, all go by their mirrors' names.
+
+**Signs** (``axis_signs``): on an axis called x or y, + is the beam moving towards +x or +y. A scanner
+that turns it towards -y at a positive scan angle, as set (``BeamField.scan_angles_deg``), is then at
+y=-5.00° with its angle at 5°. Under a mirror's own name the sign is that of the angle as set. The sweeps
+themselves go by the angle as set, so a line that runs the other way says it: "x swept towards -x".
 
 The web report's wording (``report.scan_fields``) is made from the same functions. It has no Qt code.
 """
@@ -59,16 +62,35 @@ def axis_names(state: OpticalState) -> list[str]:
     ]
 
 
+def axis_signs(state: OpticalState) -> list[float]:
+    """What each scanner's angle as set is multiplied by to be the one shown under its name
+    (``axis_names``): -1.0 for an axis x or y that a positive angle moves the beam down, else 1.0."""
+    signs = []
+    for name, mirror in zip(axis_names(state), scanners.scanning_mirrors(state), strict=True):
+        along_x, along_y = scanners.scan_direction(mirror)
+        along = {"x": along_x, "y": along_y}.get(name, 1.0)
+        signs.append(-1.0 if along < 0.0 else 1.0)
+    return signs
+
+
 def named_angles(
     state: OpticalState, light: AnyField, names: Sequence[str] | None = None
 ) -> list[tuple[str, float]]:
     """Each scanner's name (``axis_names``, or ``names``) and a field's scan angle there, in the order
     the light meets them. The names of scan positions and the lines of sweeps take their angles from
-    here, sign and all. (The map over a scan has angles of its own, ``scan_map.compute_scan_map``.)
+    here, signed as ``axis_signs`` says. (The map over a scan has angles of its own, of the same signs,
+    ``scan_map.compute_scan_map``.)
 
     A design cut off at its evaluation plane (``evaluation_plane.cut_off``) has lost the scanners
     behind it, but its fields keep every angle: those left over turn nothing, and are left out."""
-    return list(zip(axis_names(state) if names is None else names, light.scan_angles_deg))
+    shown = [sign * angle + 0.0 for sign, angle in zip(axis_signs(state), light.scan_angles_deg)]
+    return list(zip(axis_names(state) if names is None else names, shown))
+
+
+def swept_backwards(state: OpticalState) -> str:
+    """Where a sweep's positive angles take the beam, if that is down its axis: "-x" or "-y"; else ""."""
+    fast = scanners.fast_number(state)
+    return f"-{axis_names(state)[fast]}" if axis_signs(state)[fast] < 0.0 else ""
 
 
 def scan_position_text(state: OpticalState, light: AnyField) -> str:
@@ -101,16 +123,19 @@ def swept_line_text(
     swept: Sequence[int],
     angle: Callable[[float], str] = angle_text,
     verb: str = "swept",
+    towards: str = "",
 ) -> str:
     """Which scanners turn (``swept``, their numbers) and where the others stay, as a scan
-    position has them (``named_angles``): "x swept, y at -10.00°"."""
+    position has them (``named_angles``): "x swept, y at -10.00°". ``towards``: where positive
+    angles take the beam, if it has to be said (``swept_backwards``)."""
     moving = " and ".join(angles[number][0] for number in swept)
     staying = [
         f"{name} at {angle(angle_deg)}"
         for number, (name, angle_deg) in enumerate(angles)
         if number not in swept
     ]
-    return ", ".join([f"{moving} {verb}", *staying])
+    way = f" towards {towards}" if towards else ""
+    return ", ".join([f"{moving} {verb}{way}", *staying])
 
 
 def scan_line(state: OpticalState, field_index: int) -> str:
@@ -120,7 +145,8 @@ def scan_line(state: OpticalState, field_index: int) -> str:
     light = state.fields[field_index]
     if not scanners.is_scanned(state, light):
         return ""
-    line = swept_line_text(named_angles(state, light), [scanners.fast_number(state)])
+    fast = scanners.fast_number(state)
+    line = swept_line_text(named_angles(state, light), [fast], towards=swept_backwards(state))
     of_this_beam = scanners.fields_sharing(state, field_index, "diameter_mm") or []
     several_beams = len(of_this_beam) < len(state.fields)
     return f"{field_name(field_index)}: {line}" if several_beams else line

@@ -76,7 +76,8 @@ def lopsided_relay(max_angle_deg: float = 2.0) -> OpticalState:
 
 
 def test_each_cell_is_what_a_field_at_its_angles_gives():
-    """Every cell, both signs of both angles, against the PSF of a design with that one field."""
+    """Every cell, both signs of both angles, against the PSF of a design with that one field.
+    The second mirror moves the beam to -y at a positive angle."""
     state = lopsided_relay()
     state.ignore_field_curvature = False  # as the PSF is: on the plane
     result = compute_scan_map(state)
@@ -87,7 +88,7 @@ def test_each_cell_is_what_a_field_at_its_angles_gives():
     for row, angle_y in enumerate(result.up_deg):
         for column, angle_x in enumerate(result.across_deg):
             alone = copy.copy(state)
-            alone.fields = [replace(beam, scan_angles_deg=(float(angle_x), float(angle_y)))]
+            alone.fields = [replace(beam, scan_angles_deg=(float(angle_x), -float(angle_y)))]
             alone.selected_field_index = 0
             psf = compute_psf(alone)
             assert result.strehl[row, column] == pytest.approx(psf.strehl, abs=2e-3)
@@ -96,13 +97,13 @@ def test_each_cell_is_what_a_field_at_its_angles_gives():
 
 def test_each_cell_is_the_curves_point_at_its_angles():
     """Against the curve's own first point, for a field put there: swept from 0, so the slow
-    scanner takes the cell's angle and the fast one is at rest."""
+    scanner takes the cell's angle, which moves the beam to -y, and the fast one is at rest."""
     state, result = two_photon_cousa(), cousa_map()
     assert (result.across_name, result.up_name) == ("x", "y")
     np.testing.assert_allclose(result.across_deg, [-7.5, -3.75, 0.0, 3.75, 7.5])
     middle = 2
     for row, angle_up in enumerate(result.up_deg):
-        state.fields[0] = scanners.with_slow_angle(state, state.fields[0], float(angle_up))
+        state.fields[0] = scanners.with_slow_angle(state, state.fields[0], -float(angle_up))
         state.selected_field_index = 0
         curve = compute_wavefront_vs_field(state, max_angle_deg=7.5, points=3)
         np.testing.assert_allclose(result.strehl[row, middle:], curve.strehl[0], rtol=1e-6)
@@ -218,7 +219,7 @@ def test_a_sweeps_figure_says_which_line_it_follows():
     state = galvo_pair_scan_tube_catalogue()
     state.selected_field_index = 0
     notes = [text.get_text() for text in draw_named_plot(state, "wavefront_vs_field").texts]
-    assert "x swept, y at -5.00°" in notes
+    assert "x swept, y at 5.00°" in notes
 
 
 def test_with_several_beams_the_title_says_which():

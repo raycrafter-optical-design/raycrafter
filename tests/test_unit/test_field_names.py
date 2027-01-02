@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pytest
 
 from raycrafter.core import field_names, scanners
@@ -13,8 +14,10 @@ from raycrafter.core.examples import (
     relay_4f_galvos_catalogue,
 )
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.scan_map import compute_scan_map, scan_grid
 from raycrafter.core.state import OpticalState
-from raycrafter.core.wavefront_results import compute_wavefront_vs_field
+from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
+from raycrafter.core.wavefront_results import compute_wavefront_vs_field, judge_waves
 from raycrafter.report import scan_fields
 
 
@@ -36,11 +39,12 @@ def without_second_scanner(state: OpticalState) -> OpticalState:
 
 
 def test_a_scan_position_is_named_by_its_angles_in_x_and_y():
+    """The pair's second mirror moves the beam to -y at a positive angle."""
     state = galvo_pair_scan_tube_catalogue()
     assert [field_names.field_title(state, index) for index in (0, 1, 8)] == [
-        "Field 0: x=-5.00°, y=-5.00°",
+        "Field 0: x=-5.00°, y=5.00°",
         "Field 1: x=-5.00°, y=0.00°",
-        "Field 8: x=5.00°, y=5.00°",
+        "Field 8: x=5.00°, y=-5.00°",
     ]
 
 
@@ -61,6 +65,31 @@ def test_one_scanner():
     assert field_names.axis_names(state) == ["x"]
     assert field_names.field_title(state, 0) == "Field 0: x=-5.00°"
     assert field_names.scan_line(state, 0) == "x swept"
+
+
+def test_plus_is_the_beam_moving_to_plus_x_and_plus_y():
+    """The first mirror moves the beam to -y at a positive angle, the second to +x."""
+    state = engine_turned(-90.0, 0.0)
+    assert field_names.axis_signs(state) == [-1.0, 1.0]
+    lights = {light.scan_angles_deg: index for index, light in enumerate(state.fields)}
+    index = lights[10.0, 10.0]
+    assert field_names.field_title(state, index) == f"Field {index}: y=-10.00°, x=10.00°"
+    assert field_names.scan_line(state, index) == "y swept towards -y, x at 10.00°"
+    minus = "\N{MINUS SIGN}"
+    assert scan_fields.field_label(state, index) == f"Scan {minus}10°, +10°"
+    assert scan_fields.swung_text(state, index) == "Y scan swung towards -y, X scan at +10°"
+
+
+def test_the_map_is_laid_out_by_where_the_beam_goes():
+    """Turning the sign of a scanner's direction changes nothing that it says of +y."""
+    state = engine_turned(-90.0, 0.0)
+    drawn = compute_scan_map(state, points=3)
+    lights = scan_grid(state.selected_field, 1, 0, drawn.across_deg, -drawn.up_deg)
+    waves = trace_wavefronts(state, lights, SWEEP_PUPIL_SAMPLES)
+    assert (drawn.across_name, drawn.up_name) == ("x", "y")
+    assert np.array_equal(drawn.lit.ravel(), [not wave.unavailable_reason for wave in waves])
+    strehl = judge_waves(state, lights, waves, [4]).strehl
+    np.testing.assert_allclose(drawn.strehl.ravel(), strehl, rtol=1e-9)
 
 
 @pytest.mark.parametrize("turns_deg", [(0.0, 180.0), (90.0, 135.0)])
@@ -86,13 +115,13 @@ def test_an_angle_that_rounds_to_nothing_has_no_sign():
 def test_a_sweep_says_which_line_it_follows():
     state = galvo_pair_scan_tube_catalogue()
     state.selected_field_index = 0
-    assert compute_wavefront_vs_field(state, points=2).scan_line == "x swept, y at -5.00°"
+    assert compute_wavefront_vs_field(state, points=2).scan_line == "x swept, y at 5.00°"
 
 
 def test_the_line_names_the_field_where_several_beams_are_scanned():
     state = galvo_pair_scan_tube_catalogue()
     state.fields += [replace(light, diameter_mm=1.0) for light in state.fields]
-    assert field_names.scan_line(state, 0) == "Field 0: x swept, y at -5.00°"
+    assert field_names.scan_line(state, 0) == "Field 0: x swept, y at 5.00°"
 
 
 def test_titles_have_one_kind_of_colon():
@@ -102,7 +131,7 @@ def test_titles_have_one_kind_of_colon():
 
 def test_the_report_says_the_same_line_in_its_own_words():
     state = galvo_pair_scan_tube_catalogue()
-    assert scan_fields.swung_text(state, 0) == "X scan swung, Y scan at \N{MINUS SIGN}5°"
+    assert scan_fields.swung_text(state, 0) == "X scan swung, Y scan at +5°"
 
 
 SWEEPS = (

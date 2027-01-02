@@ -113,7 +113,7 @@ def test_the_curve_says_which_line_it_follows(window):
     window.show_tab(window.quality_panel)
     settle(window)
     label = window.quality_panel.wavefront_panel.getPlotItem().getAxis("bottom").labelText
-    assert label == "scan angle (deg) · x swept, y at -5.00°"
+    assert label == "scan angle (deg) · x swept, y at 5.00°"
 
 
 def test_the_fields_list_and_titles_name_the_scan_angles(window):

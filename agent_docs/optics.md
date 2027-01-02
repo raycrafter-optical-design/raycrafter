@@ -150,6 +150,8 @@ transverse aberration = -f grad W; all zero = the plain lens; LA1509-A's fans fr
   `field_title` "Field 1: x=-10.00°, y=0.00°" (the window's lists and titles; + the wavelength if several), `titled` joins it to what a plot says;
   `scan_line` "x swept, y at -10.00°" (which line a sweep follows: `scan_line` of every sweep's result, set by its compute; `with_scan_line` puts it after an axis label).
   `axis_names`: x and y are the directions the beam moves in, unfolded; the mirrors' names where two move it the same way or one is over `NEAR_AXIS_DEG` (30) from both.
+  `axis_signs`: on x and y, + is the beam moving to +x / +y, whatever the sign of the angle as set (`scan_angles_deg`; a galvo pair's second mirror goes to -y); under a mirror's name as set. Map axes too. Sweeps trace
+  the angle as set; `swept_backwards` makes their line say "x swept towards -x".
   `named_angles`: each scanner's name with a fld's angle there, sign included, for all of these; drops the angles of scanners behind the evaluation plane (`cut_off` leaves them in the flds).
   The report's words (`r.scan_fields`: "X scan swung, Y scan at −10°") are made from the same functions.
 - `c.aberrated_lens` (#323): the paraxial lens with aberrations, for teaching. A paraxial

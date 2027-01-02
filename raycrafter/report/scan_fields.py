@@ -54,7 +54,7 @@ def field_label(state: OpticalState, index: int) -> str:
     light meets the scanners), with its number too if several beams are scanned; else "Field 0"."""
     if not is_scan(state):
         return field_name(index)
-    angles = ", ".join(angle_text(angle) for angle in state.fields[index].scan_angles_deg)
+    angles = ", ".join(angle_text(angle) for _, angle in named_angles(state, state.fields[index]))
     several_beams = len(beam_groups(state)) > 1
     return f"{field_name(index)} (scan {angles})" if several_beams else f"Scan {angles}"
 
@@ -96,7 +96,8 @@ def swung_text(state: OpticalState, index: int) -> str:
         return f"{field_name(index)} swung"
     fast = scanners.fast_number(state)
     angles = named_angles(state, state.fields[index], axis_names(state))
-    return swept_line_text(angles, [fast], angle_text, verb="swung")
+    towards = field_names.swept_backwards(state)
+    return swept_line_text(angles, [fast], angle_text, verb="swung", towards=towards)
 
 
 def sweep_zero_name(state: OpticalState, index: int) -> str:
@@ -168,7 +169,10 @@ def colour_key(state: OpticalState) -> list[tuple[str, str]] | None:
         return None
     number = scanners.drawn_number(state)
     name = axis_names(state)[number]
-    angles = {light.scan_angles_deg[number]: colour for light, colour in zip(state.fields, colours)}
+    angles = {
+        named_angles(state, light)[number][1]: colour
+        for light, colour in zip(state.fields, colours)
+    }
     return [(angles[angle], f"{name} {angle_text(angle)}") for angle in sorted(angles)[::-1]]
 
 
@@ -217,7 +221,7 @@ def _grid_table_html(
     """One beam's grid. A place the scan pattern leaves out is empty."""
 
     def place(light: AnyField) -> tuple[float, float]:
-        angles = light.scan_angles_deg
+        angles = [angle for _name, angle in named_angles(state, light)]
         return angles[across], 0.0 if up is None else angles[up]
 
     at = {place(state.fields[index]): index for index in indices}

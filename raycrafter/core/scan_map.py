@@ -196,7 +196,8 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
     across_deg, up_deg = (
         np.linspace(-1.0, 1.0, points) * _largest_angle_deg(mirrors[number]) for number in pair
     )
-    lights = scan_grid(light, across, up, across_deg, up_deg)
+    signs = field_names.axis_signs(state)  # + is the beam moving towards +x or +y
+    lights = scan_grid(light, across, up, signs[across] * across_deg, signs[up] * up_deg)
     waves = trace_wavefronts(state, lights, SWEEP_PUPIL_SAMPLES)
     lit = [not wave.unavailable_reason for wave in waves]
     quality = judge_waves(state, lights, waves, [_most_central(across_deg, up_deg, lit)])
