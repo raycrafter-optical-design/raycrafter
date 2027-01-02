@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -49,6 +50,11 @@ from raycrafter.core.assembly_errors import bodies, sealed_bodies
 from raycrafter.core.bench_tolerances import LIGHT, PARALLEL, judged_by, starting_errors
 from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
+from raycrafter.core.own_focus import (
+    IGNORE_CURVATURE,
+    IGNORE_CURVATURE_TIP,
+    ignores_field_curvature,
+)
 from raycrafter.core.state import PlacedLens, state_to_dict
 from raycrafter.core.tolerance_set import MAX_MONTE_CARLO_BUILDS
 from raycrafter.core.tolerances import (
@@ -322,6 +328,10 @@ class ToleranceDialog(ScrollingDialog):
         self.seed.setToolTip(
             "Leave it: the same seed simulates the same builds, so a run can be repeated exactly"
         )
+        # How the design is judged everywhere (#646), not only here
+        self.own_focus = QCheckBox(IGNORE_CURVATURE)
+        self.own_focus.setChecked(ignores_field_curvature(state))
+        self.own_focus.setToolTip(IGNORE_CURVATURE_TIP)
         intro = QLabel(
             "How far off each part may be when it is built. Choose how the lenses are held, or type "
             "your own numbers, then press Run."
@@ -372,6 +382,7 @@ class ToleranceDialog(ScrollingDialog):
         else:
             layout.addRow("Adjust after assembly", self.shim)
             layout.addRow("Wavelength judged", self.wavelengths)
+            layout.addRow("Focal plane", self.own_focus)
         layout.addRow("Simulated builds", self.builds)
         layout.addRow("Random seed", self.seed)
         self.lay_out(form_between(intro, layout, note), buttons)
@@ -512,8 +523,15 @@ class ToleranceActions:
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         settings = dialog.settings()
+        ignore = dialog.own_focus.isChecked()
+        # Unless the user changes the tick, the choice stays with the design's own rule
+        judged_anew = kind != PARALLEL and ignore != ignores_field_curvature(model.state)
+        if judged_anew:
+            model.set_ignore_field_curvature(ignore)
         if self._differs(settings):
             model.set_tolerances(**settings)
+            judged_anew = True
+        if judged_anew:
             self.window.request_update()  # recorded as an undo step, and marks it unsaved
         self.start(dialog.with_monte_carlo)
 

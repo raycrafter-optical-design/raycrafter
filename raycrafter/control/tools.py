@@ -68,6 +68,7 @@ from raycrafter.core.fold_path import is_folded
 from raycrafter.core.gaps import SOURCE_GAP_INDEX
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.optic_apertures import input_stop_diameter_mm
+from raycrafter.core.own_focus import ignores_field_curvature
 from raycrafter.core.scanners import fast_mirror, has_scanners, part_limit_deg
 from raycrafter.core.state import (
     AnyElement,
@@ -415,6 +416,8 @@ class DesignTools(
             "rays_per_field": state.rays_per_field,
             "colour_rule": str(state.colour_rule),
             "colour_rule_automatic": state.colour_rule_automatic,
+            "ignores_field_curvature": ignores_field_curvature(state),
+            "ignores_field_curvature_automatic": state.ignore_field_curvature is None,
             "source": {
                 "z_mm": json_number(state.source_z),
                 "gap_to_first_lens_mm": None

@@ -71,6 +71,13 @@ class FocusedPoint:
     shift_mm: float
 
 
+IGNORE_CURVATURE = "Ignore field curvature and tilt"  # the tick box, wherever it stands
+IGNORE_CURVATURE_TIP = (
+    "Judge every point in its own best focus. Right for scanning thick tissue; untick it for a "
+    "camera, or for a thin or flat sample"
+)
+
+
 def ignores_field_curvature(state: OpticalState) -> bool:
     """True if each point of this design's field is judged at its own best focus: as the user
     chose, else where a mirror scans."""

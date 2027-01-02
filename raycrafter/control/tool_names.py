@@ -144,6 +144,7 @@ EDITING_TOOL_NAMES = [  # these change the design, so a window must redraw after
     "select_field",
     "set_rays_per_field",
     "set_colour_rule",
+    "set_ignore_field_curvature",
     "set_image_z",
     "set_image_radius",
     "set_image_semi_aperture",

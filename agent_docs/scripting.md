@@ -23,7 +23,7 @@ integration `test_tool_process`; gui `test_window` (agent edits the open window)
 - `ct.tool_names`: the tool names by how they run (`READ_ONLY_TOOL_NAMES`, `EDITING_TOOL_NAMES`,
   `TOOL_NAMES`, `BACKGROUND_TOOL_NAMES`, `OWN_WORKER_TOOL_NAMES`, `LINK_ONLY_TOOL_NAMES`).
 - `ct.field_tools`: `DesignTools` mixin: `set_field`, `set_finite_object`, `add_field`,
-  `remove_fields`, `set_field_wavelengths`, `select_field`, `set_colour_rule`,
+  `remove_fields`, `set_field_wavelengths`, `select_field`, `set_colour_rule`, `set_ignore_field_curvature` (#646),
   `set_rays_per_field`; `field_properties` and `FIELD_PROPERTY_NAMES` (`get_design`'s fields).
 - `ct.file_tools`: `DesignTools` mixin: `new_design`, `save_project`, `load_project`, `load_zmx`,
   `reimport_original_zmx`, `save_zmx`, `save_step`.
