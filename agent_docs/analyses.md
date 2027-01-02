@@ -705,7 +705,7 @@ choose, as Zemax's plot, else -1 to 1) and
   two lenses or asms how far the planes are from a 4f relay's focal points (`PlaneOffset`).
   Report only (`r.crossing_report`); no panel or script access yet.
 - `c.sine_lens` `give_sine_condition`: `PlacedLens.sine_condition`, an ideal lens (`is_paraxial`) that obeys the sine condition: height =
-  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_unmarked_objective`
+  f sin(angle), so the light's own wavefront error reaches the focus unchanged at any f-number. Made by `placement.make_ideal_objective`
   (no tool places one); project key `sine_condition`, written only where true; one way only; ZMX: written as PARAXIAL, and said.
   `both_ways` (project key `both_ways`, `placement.make_ideal_relay_lens`, `FourierLens`): the same for light from either side at any
   vergence, heights taken in its focal planes; two make an exact relay, and it may be met twice (#605).
