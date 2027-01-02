@@ -1,5 +1,6 @@
 """The map of the Strehl ratio and RMS wavefront error over a scan (``core.scan_map``, #645)."""
 
+import copy
 import json
 import re
 from dataclasses import replace
@@ -10,8 +11,13 @@ import pytest
 
 from raycrafter import palette
 from raycrafter.control.tools import DesignTools
-from raycrafter.core import scan_map, scanners
-from raycrafter.core.examples import galvo_pair_scan_tube_catalogue, two_photon_cousa
+from raycrafter.core import scan_map, scanners, wavefront_results
+from raycrafter.core.examples import (
+    galvo_pair_scan_tube_catalogue,
+    parabolic_scan_engine_catalogue,
+    two_photon_cousa,
+)
+from raycrafter.core.field_names import scan_line
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_map import (
     NO_MAP_REASON,
@@ -21,7 +27,9 @@ from raycrafter.core.scan_map import (
     cell_text,
     compute_scan_map,
 )
-from raycrafter.core.wavefront_results import compute_wavefront_vs_field
+from raycrafter.core.state import MirrorScan, OpticalState, PlacedMirror
+from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
+from raycrafter.report import comparison
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
 from raycrafter.report.figures import draw_named_plot
 from raycrafter.report.report_cards import scan_map_card
@@ -55,7 +63,37 @@ def with_cell(value, fill=np.nan) -> np.ndarray:
     return array
 
 
+def lopsided_relay(max_angle_deg: float = 2.0) -> OpticalState:
+    """Off-axis parabolas turned out of the scanners' planes: no two corners of the scan alike."""
+    state = parabolic_scan_engine_catalogue()
+    for element in state.elements:
+        if getattr(element, "off_axis_deg", 0.0):
+            element.turn_deg = (element.turn_deg + 40.0) % 360.0
+    for mirror in scanners.scanning_mirrors(state):
+        mirror.scan = replace(mirror.scan, max_angle_deg=max_angle_deg)
+    scanners.sync_fields(state)
+    return state
+
+
 def test_each_cell_is_what_a_field_at_its_angles_gives():
+    """Every cell, both signs of both angles, against the PSF of a design with that one field."""
+    state = lopsided_relay()
+    result = compute_scan_map(state)
+    assert (result.across_name, result.up_name) == ("x", "y")
+    for turned in (result.rms_waves[::-1], result.rms_waves[:, ::-1]):
+        assert np.abs(result.rms_waves / turned - 1.0).max() > 0.1  # lopsided: a swap would show
+    beam = state.selected_field
+    for row, angle_y in enumerate(result.up_deg):
+        for column, angle_x in enumerate(result.across_deg):
+            alone = copy.copy(state)
+            alone.fields = [replace(beam, scan_angles_deg=(float(angle_x), float(angle_y)))]
+            alone.selected_field_index = 0
+            psf = compute_psf(alone)
+            assert result.strehl[row, column] == pytest.approx(psf.strehl, abs=2e-3)
+            assert result.rms_waves[row, column] == pytest.approx(psf.rms_wavefront_waves, rel=5e-3)
+
+
+def test_each_cell_is_the_curves_point_at_its_angles():
     """Against the curve's own first point, for a field put there: swept from 0, so the slow
     scanner takes the cell's angle and the fast one is at rest."""
     state, result = two_photon_cousa(), cousa_map()
@@ -187,3 +225,85 @@ def test_with_several_beams_the_title_says_which():
     state.fields += [replace(light, diameter_mm=1.0) for light in state.fields]
     result = compute_scan_map(state, 3)
     assert scan_map.title_text(result, STREHL).startswith("Strehl ratio, 555 nm, 5.7 mm beam")
+
+
+def test_the_map_is_of_the_evaluation_plane_while_it_is_separate():
+    """Given the design itself, as the window and the comparison page give it (#645's review)."""
+    model = model_of(two_photon_cousa())
+    model.state.selected_field_index = [
+        light.scan_angles_deg for light in model.state.fields
+    ].index((0.0, 0.0))
+    model.set_evaluation_plane(model.state.image_z - 0.01)
+    result = compute_scan_map(model.state)
+    curve = model.compute_wavefront_vs_field(points=3)
+    np.testing.assert_allclose(result.strehl[2, 2:], curve.strehl[0], rtol=1e-6)
+    assert result.strehl[2, 2] < 0.1 < cousa_map().strehl[2, 2]
+    assert result.evaluation_plane.startswith("at the evaluation plane")
+    said = [text.get_text() for text in draw_named_plot(model.state, "scan_map").texts]
+    assert said.count(result.evaluation_plane) == 1
+    (compared,) = comparison._row_figures([model.state], "scan_map")
+    assert [text.get_text() for text in compared.texts].count(result.evaluation_plane) == 1
+    assert compared.axes[0].texts[12].get_text() == cell_text(result, STREHL, 2, 2)
+
+
+def test_with_the_plane_in_front_of_the_second_scanner_there_is_no_map():
+    model = model_of(parabolic_scan_engine_catalogue())
+    model.set_evaluation_plane(scanners.scanning_mirrors(model.state)[1].z - 20.0)
+    reason = compute_scan_map(model.state).unavailable_reason
+    assert reason == NO_MAP_REASON + ", both in front of the evaluation plane"
+
+
+def test_steep_cells_are_traced_a_few_at_a_time_with_the_same_numbers(monkeypatch):
+    state = lopsided_relay(5.0)
+    traced = []
+    original = wavefront_results.trace_wavefronts
+
+    def counted(state, lights, samples, **options):
+        traced.append((samples, len(lights)))
+        return original(state, lights, samples, **options)
+
+    monkeypatch.setattr(wavefront_results, "trace_wavefronts", counted)
+    batched = compute_scan_map(state)
+    assert len(traced) > 1
+    assert all(count <= wavefront_results.FINE_FIELDS_AT_ONCE for _samples, count in traced)
+    traced.clear()
+    monkeypatch.setattr(wavefront_results, "FINE_FIELDS_AT_ONCE", 1000)
+    together = compute_scan_map(state)
+    assert len(traced) == 1
+    for name in ("strehl", "strehl_bound", "rms_waves", "lit", "vignetted"):
+        np.testing.assert_array_equal(getattr(batched, name), getattr(together, name))
+
+
+def test_fields_that_share_a_map():
+    """Those of one beam and wavelength, with any third scanner at the same angle."""
+    state = galvo_pair_scan_tube_catalogue()
+    count = len(state.fields)
+    state.fields += [replace(light, diameter_mm=1.0) for light in state.fields]
+    for selected, first in ((0, 0), (count - 1, 0), (count, count), (2 * count - 1, count)):
+        state.selected_field_index = selected
+        assert scan_map.same_map_field_index(state) == first
+    state = galvo_pair_scan_tube_catalogue()
+    last = scanners.scanning_mirrors(state)[1]
+    third = PlacedMirror(z=last.z + 15.0, turn_deg=90.0, scan=MirrorScan(4.0, 3), label="Third")
+    state.elements.append(third)
+    state.elements.sort(key=lambda element: element.z)
+    scanners.sync_fields(state)
+    for index, light in enumerate(state.fields):
+        state.selected_field_index = index
+        same = state.fields[scan_map.same_map_field_index(state)]
+        assert same.scan_angles_deg[2] == light.scan_angles_deg[2]
+    assert len({light.scan_angles_deg[2] for light in state.fields}) == 3
+
+
+def test_the_comparison_page_says_which_design_follows_which_line():
+    states = [two_photon_cousa(), two_photon_cousa()]
+    states[1].selected_field_index = 0
+    assert (
+        states[0].selected_field.scan_angles_deg[1] != states[1].selected_field.scan_angles_deg[1]
+    )
+    lines = [scan_line(state, state.selected_field_index) for state in states]
+    plots = [("field_curvature", "Field curvature")]
+    (row,) = comparison._plot_rows(["A", "B"], states, plots)
+    assert f"<span>A: {lines[0]}</span>" in row and f"<span>B: {lines[1]}</span>" in row
+    (alike,) = comparison._plot_rows(["A", "B"], [states[1]] * 2, plots)
+    assert f"<span>{lines[1]}</span>" in alike and f": {lines[1]}" not in alike

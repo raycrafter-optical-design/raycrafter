@@ -522,7 +522,7 @@ report_3d, black_box_stamp, black_box_reversed, window, apertures, obstructions,
   out its picture with `phantom_density.PhantomJob` on a copy, only while in front (slow path); a
   `NoteLine` under the picture keeps its room when empty and is cut to its width (`full_text`).
 - `scan_map_panel` (#645): `ScanMapPanel` ("Quality 2D", Field stage right pane, `SCAN_MAP_TAB`: there only for a scan in two directions): a `star_panels.PicturePanel` on paper (thread, never while dragging or
-  behind another tab; `MW.refresh_star_picture`). Strehl or RMS wavefront (the same map drawn again) and 5 or 9 cells each way; the pointer's cell in the tooltip. Frame = diffraction limited, missing corner = light cut off.
+  behind another tab; `MW.refresh_star_picture`). Strehl or RMS wavefront (the same map drawn again) and 5 or 9 cells each way; the pointer's cell in the tooltip. The job's key has the selection replaced by `same_map_field_index`. An old map redrawn keeps "working it out…" (`PicturePanel.say_computing`); a failure drops it. Frame = diffraction limited, missing corner = light cut off.
 - Names of scan positions (#645): panels with a fld in the title have `field_title` (default the number alone), which `window_layout` sets to `MW.field_title`. A new such panel goes in that list.
 - `eyepiece_view_panel` (#417): `EyepieceViewPanel` ("Eyepiece", Wavefront stage right pane, in
   `TELESCOPE_TABS`; greyed without an eyepiece): a `star_panels.PicturePanel` (thread, notes line).

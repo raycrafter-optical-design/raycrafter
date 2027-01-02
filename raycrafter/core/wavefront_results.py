@@ -55,6 +55,10 @@ from raycrafter.core.wavefront import (
     with_edge_rays,
 )
 
+# Fields traced together with ``FINE_PUPIL_SAMPLES`` rays across (``judge_waves``): more at once
+# are hardly quicker, and take more memory.
+FINE_FIELDS_AT_ONCE = 10
+
 
 @dataclass
 class PsfResult:
@@ -407,21 +411,40 @@ def judge_waves(
     quality.out_of_focus = not has_image and not collimated
     if collimated:
         waves = [_against_plane_wave(wave) for wave in waves]
-    waves = list(waves)
     too_steep = [
         number
         for number, wave in enumerate(waves)
         if not wave.unavailable_reason and not wave.is_resolved
     ]
-    if too_steep:
-        finer = trace_wavefronts(state, [lights[n] for n in too_steep], FINE_PUPIL_SAMPLES)
-        for number, wave in zip(too_steep, finer):
-            waves[number] = _against_plane_wave(wave) if collimated else wave
+    rest = [number for number in range(count) if number not in set(too_steep)]
+    _judge_some(state, lights, rest, [waves[number] for number in rest], quality)
+    # The steep ones a few at a time, each batch's waves dropped once judged: for a whole map at
+    # once they took hundreds of MB.
+    for start in range(0, len(too_steep), FINE_FIELDS_AT_ONCE):
+        batch = too_steep[start : start + FINE_FIELDS_AT_ONCE]
+        finer = trace_wavefronts(state, [lights[n] for n in batch], FINE_PUPIL_SAMPLES)
+        if collimated:
+            finer = [_against_plane_wave(wave) for wave in finer]
+        _judge_some(state, lights, batch, finer, quality)
+        del finer  # before the next are traced
+    return quality
+
+
+def _judge_some(
+    state: OpticalState,
+    lights: list[AnyField],
+    numbers: list[int],
+    waves: list[PupilWave],
+    quality: WaveQuality,
+) -> None:
+    """Enter in ``quality`` what the waves of some of the fields (their ``numbers`` in
+    ``lights``) come to: ``judge_waves``' numbers for each."""
+    some = [lights[number] for number in numbers]
     # The RMS wavefront is integrated over its own points, not the grid's: a cut pupil's follow
     # the edge of the light, so that a sliver cut changes the RMS by a sliver (#298).
-    waves = wavefront.with_quadrature(state, lights, waves)
-    waves = with_cut_quadrature(state, lights, waves)
-    for number, wave in enumerate(waves):
+    waves = wavefront.with_quadrature(state, some, waves)
+    waves = with_cut_quadrature(state, some, waves)
+    for number, wave in zip(numbers, waves):
         if wave.unavailable_reason:
             quality.lit[number] = False
             continue
@@ -431,12 +454,11 @@ def judge_waves(
             quality.unfocused = True
         elif wave.is_resolved:
             quality.strehl[number] = wave.strehl(over_quadrature=True)[0]
-        elif collimated:  # its geometric spot is not on this plane: no bound
+        elif quality.collimated:  # its geometric spot is not on this plane: no bound
             quality.unresolved = True
         else:  # too aberrated: only a bound (#551)
             quality.strehl_bound[number] = strehl_upper_bound(wave)
             quality.strehl[number] = reported_strehl(quality.strehl_bound[number])
-    return quality
 
 
 def _against_plane_wave(wave: PupilWave) -> PupilWave:

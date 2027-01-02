@@ -59,12 +59,23 @@ def axis_names(state: OpticalState) -> list[str]:
     ]
 
 
+def named_angles(
+    state: OpticalState, light: AnyField, names: Sequence[str] | None = None
+) -> list[tuple[str, float]]:
+    """Each scanner's name (``axis_names``, or ``names``) and a field's scan angle there, in the order
+    the light meets them. The names of scan positions and the lines of sweeps take their angles from
+    here, sign and all. (The map over a scan has angles of its own, ``scan_map.compute_scan_map``.)
+
+    A design cut off at its evaluation plane (``evaluation_plane.cut_off``) has lost the scanners
+    behind it, but its fields keep every angle: those left over turn nothing, and are left out."""
+    return list(zip(axis_names(state) if names is None else names, light.scan_angles_deg))
+
+
 def scan_position_text(state: OpticalState, light: AnyField) -> str:
     """A scan position, e.g. "x=-10.00°, y=0.00°"; "" for a field that no scanner turns."""
     if not scanners.is_scanned(state, light):
         return ""
-    angles = zip(axis_names(state), light.scan_angles_deg)
-    return ", ".join(f"{name}={angle_text(angle)}" for name, angle in angles)
+    return ", ".join(f"{name}={angle_text(angle)}" for name, angle in named_angles(state, light))
 
 
 def field_title(state: OpticalState, field_index: int) -> str:
@@ -86,18 +97,17 @@ def titled(name: str, text: str) -> str:
 
 
 def swept_line_text(
-    light: AnyField,
+    angles: Sequence[tuple[str, float]],
     swept: Sequence[int],
-    names: Sequence[str],
     angle: Callable[[float], str] = angle_text,
     verb: str = "swept",
 ) -> str:
     """Which scanners turn (``swept``, their numbers) and where the others stay, as a scan
-    position has them: "x swept, y at -10.00°". ``names`` are the scanners', in order."""
-    moving = " and ".join(names[number] for number in swept)
+    position has them (``named_angles``): "x swept, y at -10.00°"."""
+    moving = " and ".join(angles[number][0] for number in swept)
     staying = [
-        f"{names[number]} at {angle(angle_deg)}"
-        for number, angle_deg in enumerate(light.scan_angles_deg)
+        f"{name} at {angle(angle_deg)}"
+        for number, (name, angle_deg) in enumerate(angles)
         if number not in swept
     ]
     return ", ".join([f"{moving} {verb}", *staying])
@@ -110,7 +120,7 @@ def scan_line(state: OpticalState, field_index: int) -> str:
     light = state.fields[field_index]
     if not scanners.is_scanned(state, light):
         return ""
-    line = swept_line_text(light, [scanners.fast_number(state)], axis_names(state))
+    line = swept_line_text(named_angles(state, light), [scanners.fast_number(state)])
     of_this_beam = scanners.fields_sharing(state, field_index, "diameter_mm") or []
     several_beams = len(of_this_beam) < len(state.fields)
     return f"{field_name(field_index)}: {line}" if several_beams else line

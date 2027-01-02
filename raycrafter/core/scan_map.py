@@ -19,14 +19,15 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
 from raycrafter import palette
 from raycrafter.core import field_names, scanners
+from raycrafter.core.evaluation_plane import evaluated_state, evaluation_plane_text
 from raycrafter.core.light_guide import light_guide_reason
-from raycrafter.core.state import AnyField, BeamField, OpticalState, PlacedMirror
+from raycrafter.core.state import AnyField, BeamField, EvaluatedState, OpticalState, PlacedMirror
 from raycrafter.core.strehl_bound import NOTHING_KNOWN, bound_text
 from raycrafter.core.wavefront import (
     DIFFRACTION_LIMIT_RMS_WAVES,
@@ -41,6 +42,7 @@ LARGEST_GRID = 21
 # Two scanners whose directions differ by less than this (degrees) move the beam the same way.
 LEAST_ANGLE_BETWEEN_DEG = 5.0
 NO_MAP_REASON = "Needs two scanners that move the beam in different directions"
+BEHIND_PLANE_TEXT = ", both in front of the evaluation plane"  # why, if the whole design has a map
 
 STREHL, RMS_WAVEFRONT = VIEWS = ("Strehl", "RMS wavefront")
 VALUE_LABELS = {STREHL: "Strehl ratio", RMS_WAVEFRONT: "RMS wavefront (waves)"}
@@ -74,6 +76,8 @@ class ScanMapResult:
         Where any other scanner stays, e.g. "GVS011 at 2.00°"; "" with two scanners.
     collimated : bool
         True where the output is collimated: the wavefronts are compared with plane waves.
+    evaluation_plane : str
+        "at the evaluation plane, z = .. mm" while that is not the image plane; else "".
     notes : list of str
         What to bear in mind.
     """
@@ -92,6 +96,7 @@ class ScanMapResult:
     beam: str = ""
     others: str = ""
     collimated: bool = False
+    evaluation_plane: str = ""
     notes: list[str] = field(default_factory=list)
     unavailable_reason: str = ""
 
@@ -130,14 +135,37 @@ def scan_map_reason(state: OpticalState) -> str:
     if reason:
         return reason
     if map_scanners(state) is None or not scanners.is_scanned(state, state.selected_field):
-        return NO_MAP_REASON
+        whole = state.whole_design if isinstance(state, EvaluatedState) else None
+        cut_short = whole is not None and map_scanners(whole) is not None
+        return NO_MAP_REASON + (BEHIND_PLANE_TEXT if cut_short else "")
     return "" if state.focusing_elements else "No lens on the bench"
+
+
+def same_map_field_index(state: OpticalState) -> int:
+    """The first field whose map is the selected one's: of the same beam and wavelength, with every
+    scanner that the map is not over at the same angle. So that choosing another position of the
+    scan need not work the same map out again. Cheap: it traces nothing."""
+    state = evaluated_state(state)
+    pair = map_scanners(state)
+    if pair is None:
+        return state.selected_field_index
+    others = [
+        number for number in range(len(scanners.scanning_mirrors(state))) if number not in pair
+    ]
+
+    def what_counts(light: AnyField) -> tuple[AnyField, list[float]]:
+        angles = light.scan_angles_deg
+        beam = replace(light, scan_angles_deg=(), colour=None)
+        return beam, [angles[number] for number in others if number < len(angles)]
+
+    wanted = what_counts(state.selected_field)
+    return next(index for index, light in enumerate(state.fields) if what_counts(light) == wanted)
 
 
 def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMapResult:
     """The Strehl ratio and RMS wavefront error of the selected field's beam over the whole of its
-    scan (see the module docstring), ``points`` by ``points`` cells. The image plane stays where it
-    is, so focus it first.
+    scan (see the module docstring), ``points`` by ``points`` cells: on the image plane, or on the
+    evaluation plane while that is separate. The plane stays where it is, so focus it first.
 
     Raises
     ------
@@ -148,8 +176,13 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
         raise ValueError(
             f"The map's cells each way must be an odd number from 3 to {LARGEST_GRID}, not {points}"
         )
+    state = evaluated_state(state)
     light = state.selected_field
-    result = ScanMapResult(state.selected_field_index, light.wavelength_nm)
+    result = ScanMapResult(
+        state.selected_field_index,
+        light.wavelength_nm,
+        evaluation_plane=evaluation_plane_text(state),
+    )
     result.unavailable_reason = scan_map_reason(state)
     pair = map_scanners(state)
     if result.unavailable_reason or pair is None:
@@ -170,8 +203,8 @@ def compute_scan_map(state: OpticalState, points: int = GRID_SIZES[0]) -> ScanMa
     result.across_name, result.up_name = names[across], names[up]
     result.across_deg, result.up_deg = across_deg, up_deg
     result.others = ", ".join(
-        f"{names[number]} at {field_names.angle_text(angle)}"
-        for number, angle in enumerate(light.scan_angles_deg)
+        f"{name} at {field_names.angle_text(angle)}"
+        for number, (name, angle) in enumerate(field_names.named_angles(state, light))
         if number not in pair
     )
     of_this_beam = scanners.fields_sharing(state, result.field_index, "diameter_mm") or []

@@ -183,7 +183,7 @@ integration `test_report.py` `test_report_browser.py` (playwright, skipped witho
   guide: "of all the guide sends", #540) and no spot radius. `r.comparison_collection`: the page for designs of a phantom path (`comparison_request(..., scene)`): which to build, what has to be right,
   where the light goes, what to build; no Strehl ratio, MTF or distortion. `r.comparison_rays` (`ray_diagram_row`): the ray diagrams, cropped to the design, all at one mm per inch,
   heights stretched if they would be too low, one under the other at page width for very long benches; no black box
-  stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
+  stamps (`stamps=False`). Legends and footnotes of the plots are said once per row (`_row_html(note=)`), a footnote that is not every design's after the names it is about (`_take_footnotes`). `r.comparison_charts` (`merge` / `overlay_charts`: each design's own
   `chart_specs` chart recoloured by `palette.design_colour`: through-focus, RMS against field angle; not MTF, Rob
   261214: too many curves). The RMS against field angle curve is dashed where the beam is cut or a black box is
   extrapolated past its vendor file (`doubtful_places`, `split_dashed`; `black_box_notes.lights_past_vendor_field`,

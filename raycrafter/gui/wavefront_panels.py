@@ -408,18 +408,22 @@ def _peak_to_valley(values: np.ndarray) -> float:
     return float(np.ptp(finite)) if finite.size else float("nan")
 
 
-def opd_fan_title(result: OpdFanResult, name: str = "") -> str:
-    """The OPD fan's title: the field (``name``, or its number), and the largest peak-to-valley of any one fan (either
-    direction, any wavelength), in waves of that wavelength."""
+def opd_fan_value_text(result: OpdFanResult) -> str:
+    """The largest peak-to-valley of any one OPD fan (either direction, any wavelength), in waves of
+    that wavelength: "P-V 0.25 λ"; or "no light"."""
     spreads = [_peak_to_valley(row) for row in (*result.tangential_waves, *result.sagittal_waves)]
     finite = [spread for spread in spreads if np.isfinite(spread)]
-    name = name or field_name(result.field_index)
     if not finite:
-        return titled(name, "no light")
+        return "no light"
     largest = without_rounding_waves(max(finite))
     # 5460, not 5.46e+03, whose width would widen the window
     text = f"{largest:.3g}" if largest < 1000.0 else f"{largest:.0f}"
-    return titled(name, f"P-V {text} λ")
+    return f"P-V {text} λ"
+
+
+def opd_fan_title(result: OpdFanResult, name: str = "") -> str:
+    """The OPD fan's title: the field (``name``, or its number) and ``opd_fan_value_text``."""
+    return titled(name or field_name(result.field_index), opd_fan_value_text(result))
 
 
 class OpdFanPanel(QWidget):
@@ -499,7 +503,7 @@ class OpdFanPanel(QWidget):
         limit = opd_fan_limit_waves(largest)
         self.tangential_plot.getPlotItem().setYRange(-limit, limit, padding=0)
         self.title.setText(opd_fan_title(result, self.field_title(result.field_index)))
-        self.setProperty("headingValue", self.title.text().split(": ")[-1])
+        self.setProperty("headingValue", opd_fan_value_text(result))
         self.title.hide()
         self.setToolTip("Against a plane wave" if result.collimated else "")
 

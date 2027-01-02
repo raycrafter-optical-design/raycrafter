@@ -441,7 +441,7 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             if not each.unavailable_reason
         ]
         largest_shift = max(shifts) if shifts else None
-        return [
+        drawn = [
             figures.draw_field_curvature(
                 curvature,
                 chief_ray_angle_deg(state, state.selected_field),
@@ -450,11 +450,19 @@ def _row_figures(states: list[OpticalState], kind: str) -> list[Figure]:
             )
             for state, curvature in zip(states, curvatures)
         ]
+        for figure, curvature in zip(drawn, curvatures):
+            if not curvature.unavailable_reason:
+                figures.add_footnote(figure, curvature.scan_line)
+        return drawn
     if kind == "scan_map":  # one scale of colours for the row, the largest wavefront error's
         maps = [compute_scan_map(state) for state in states]
         rms_top = max(top_of_scale(each, RMS_WAVEFRONT) for each in maps)
         width_inches = figure_width_inches(len(states))
-        return [draw_scan_map(each, True, width_inches, rms_top) for each in maps]
+        drawn = [draw_scan_map(each, True, width_inches, rms_top) for each in maps]
+        for figure, each in zip(drawn, maps):
+            if not each.unavailable_reason:
+                figures.add_evaluation_caption(figure, each.evaluation_plane)
+        return drawn
     choices = figures.PlotChoices(section=_compared_section(states))
     return [figures.draw_named_plot(state, kind, choices=choices) for state in states]
 
@@ -478,16 +486,21 @@ def _focus_key(states: list[OpticalState]) -> str:
     return "".join(keys)
 
 
-def _take_footnotes(row: list[Figure]) -> str:
+def _take_footnotes(row: list[Figure], names: Sequence[str], drawn: Sequence[bool]) -> str:
     """Take the footnotes off a row's figures, which have no room for them at a column's width,
-    and give them as the row's note, each once."""
-    notes: dict[str, None] = {}
-    for figure in row:
+    and give them as the row's note, each once: after the names of the designs it is about, unless
+    it is about all that have the plot (``drawn``)."""
+    notes: dict[str, list[str]] = {}
+    for figure, name in zip(row, names):
         for text in list(figure.texts):
             if text.get_position()[1] < 0.5:  # not a caption at the top
-                notes[text.get_text()] = None
+                notes.setdefault(text.get_text(), []).append(name)
                 text.remove()
-    return "".join(f"<span>{html.escape(note)}</span>" for note in notes)
+    lines = [
+        note if len(about) >= sum(drawn) else f"{', '.join(about)}: {note}"
+        for note, about in notes.items()
+    ]
+    return "".join(f"<span>{html.escape(line)}</span>" for line in lines)
 
 
 def _focus_title(state: OpticalState, result: FocalRaysResult) -> str:
@@ -535,12 +548,18 @@ def figure_width_inches(design_count: int) -> float:
     return (column_px - CELL_PADDING_PX) / TEXT_SCALE / SVG_POINTS_PER_INCH
 
 
+CAPTION_ROOM_INCHES = 0.16  # above a plot, for the line that it is of the evaluation plane
+
+
 def fit_to_column(figure: Figure, width_inches: float, aspect: float | None = None) -> None:
     """Redraw ``figure`` at ``width_inches``, keeping its shape (or with height over width
-    ``aspect``), and lay out its margins again for the new size, so that no label is cut."""
+    ``aspect``), and lay out its margins again for the new size, so that no label is cut and a
+    caption at the top (``figures.add_evaluation_caption``) has its own line."""
     width, height = figure.get_size_inches()
     figure.set_size_inches(width_inches, width_inches * (aspect or height / width))
-    figure.set_layout_engine("tight")
+    captioned = any(text.get_position()[1] > 0.5 for text in figure.texts)
+    top = 1.0 - CAPTION_ROOM_INCHES / figure.get_figheight() if captioned else 1.0
+    figure.set_layout_engine("tight", rect=(0.0, 0.0, 1.0, top))
 
 
 def _missing_cell(figure: Figure) -> str:
@@ -672,7 +691,7 @@ def _plot_rows(
             for figure in row:
                 thin_rays(figure)
         else:
-            note = _take_footnotes(row)
+            note = _take_footnotes(row, names, drawn)
             if kind == "focal_rays":
                 note = _focus_key(states) + note
             elif kind == "field_curvature":

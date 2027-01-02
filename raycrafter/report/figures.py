@@ -920,20 +920,33 @@ def draw_named_plot(
     which line of the scan they follow (``field_names.scan_line``).
     """
     caption = evaluation_plane_text(state) if kind in EVALUATION_PLANE_PLOTS else ""
-    figure = _draw_plot(evaluated_state(state) if caption else state, kind, fill_beams, choices)
-    if caption:  # so that no one takes it for the image plane
-        figure.text(
-            0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
-        )
-        figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
+    drawn_state = evaluated_state(state) if caption else state
+    figure = _draw_plot(drawn_state, kind, fill_beams, choices)
+    add_evaluation_caption(figure, caption)
     notes = [image_orientation_text(state)] if kind in ORIENTED_PLOTS else []
     if kind in SWEEP_PLOTS:  # which line of a scan it follows (#645)
-        notes.append(scan_line(state, state.selected_field_index))
-    note = ". ".join(filter(None, notes))
-    if note:
-        figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
-        figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
+        notes.append(scan_line(drawn_state, state.selected_field_index))
+    add_footnote(figure, ". ".join(filter(None, notes)))
     return figure
+
+
+def add_evaluation_caption(figure: Figure, caption: str) -> None:
+    """Say at the top of a figure that it is of the evaluation plane (``evaluation_plane_text``), so
+    that no one takes it for the image plane; nothing with ""."""
+    if not caption:
+        return
+    figure.text(
+        0.5, 0.995, caption, ha="center", va="top", fontsize=8, color=palette.EVALUATION_PLANE
+    )
+    figure.subplots_adjust(top=min(figure.subplotpars.top, EVALUATION_CAPTION_TOP))
+
+
+def add_footnote(figure: Figure, note: str) -> None:
+    """Write a note in small letters at the foot of a figure; nothing with ""."""
+    if not note:
+        return
+    figure.text(0.01, 0.003, note, fontsize=7, color=palette.TEXT_MUTED, va="bottom", wrap=True)
+    figure.subplots_adjust(bottom=max(figure.subplotpars.bottom, 0.18))
 
 
 def _draw_ray_diagram(state: OpticalState, section: str) -> Figure:

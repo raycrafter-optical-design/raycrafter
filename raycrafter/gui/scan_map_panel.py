@@ -11,6 +11,8 @@ The words, colours and marks are the core's, as in the web report (``report.scan
 
 from __future__ import annotations
 
+import copy
+
 import pyqtgraph as pg
 from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QFont, QFontMetricsF, QPolygonF
@@ -32,6 +34,7 @@ from raycrafter.core.scan_map import (
     ink_on,
     is_marked,
     legend_text,
+    same_map_field_index,
     title_text,
     top_of_scale,
 )
@@ -69,6 +72,8 @@ class ScanMapPanel(PicturePanel):
     def _on_view_toggled(self, _number: int, chosen: bool) -> None:
         if chosen:  # the button ticked; the other, unticked, has its own signal
             self.redraw()
+            if self.result is not None and self.job.latest_key != self.job.shown_key:
+                self.say_computing()  # still of the design before: its successor is on the way
 
     def _on_grid_toggled(self, _number: int, chosen: bool) -> None:
         if chosen:
@@ -89,9 +94,19 @@ class ScanMapPanel(PicturePanel):
         return GRID_SIZES[self.grid_buttons.checkedId()]
 
     def refresh(self, model: OpticalModel) -> None:
-        """Work out the design's map on a thread; it is drawn when it comes."""
+        """Work out the design's map on a thread; it is drawn when it comes. Every position of the
+        scan has the same map, so choosing another asks for nothing new."""
         size = self.grid_size
-        self.request(model, lambda state: compute_scan_map(state, size), "scan_map", size)
+        state = copy.copy(model.state)
+        state.selected_field_index = same_map_field_index(state)
+        self.request(state, lambda state: compute_scan_map(state, size), "scan_map", size)
+
+    def _on_finished(self, result: object) -> None:
+        if isinstance(result, Exception):  # nothing may bring the map before back
+            self.result, self.texts = None, []
+            self.notes.setToolTip("")
+            self.notes.show_notes([])
+        super()._on_finished(result)
 
     def show_result(self, result: ScanMapResult) -> None:
         """Draw a map; with none, the title says why."""
@@ -129,8 +144,9 @@ class ScanMapPanel(PicturePanel):
             yRange=(result.up_deg[0] - step_y / 2, result.up_deg[-1] + step_y / 2),
             padding=0,
         )
-        self.notes.show_notes([*legend_text(result, view), *result.notes])
-        self.notes.setToolTip(notes_tooltip(result.notes))
+        plane = [result.evaluation_plane] if result.evaluation_plane else []
+        self.notes.show_notes([*plane, *legend_text(result, view), *result.notes])
+        self.notes.setToolTip(notes_tooltip([*plane, *result.notes]))
         self._fit_texts()
 
     def _draw_cells(self, result: ScanMapResult, view: str) -> None:

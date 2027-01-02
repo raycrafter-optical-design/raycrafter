@@ -1,15 +1,24 @@
 """GUI tests: the "Quality 2D" tab, the fields' names with their scan angles, and the line a
 curve follows (#645)."""
 
+import threading
+from dataclasses import replace
+
 import pytest
 from PyQt6.QtWidgets import QApplication, QStyleOptionComboBox
 
 from raycrafter.core import scanners
-from raycrafter.core.examples import galvo_pair_scan_tube_catalogue, parabolic_scan_engine
+from raycrafter.core.examples import (
+    galvo_pair_scan_tube_catalogue,
+    parabolic_scan_engine,
+    two_photon_cousa,
+)
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.scan_map import RMS_WAVEFRONT, STREHL, cell_text
+from raycrafter.gui import scan_map_panel
 from raycrafter.gui.analysis_modes import Mode
 from raycrafter.gui.main_window import MainWindow
+from raycrafter.gui.star_panels import COMPUTING_SUFFIX
 
 from .helpers import NARROW_SCREEN_PX, WIDEST_MINIMUM_PX
 from .test_star_pictures import settle, title, wait_for
@@ -145,3 +154,68 @@ def test_the_longest_name_fits_in_the_context_bar_of_a_13_inch_screen(applicatio
     assert box.width() == width_px and box.visibleRegion().boundingRect().width() == width_px
     window.model.mark_saved()  # so that closing asks nothing
     window.close()
+
+
+def shown_map(window):
+    """The panel, in front and with its map drawn."""
+    panel = window.scan_map_panel
+    window.show_tab(panel)
+    settle(window)
+    wait_for(panel)
+    return panel
+
+
+def test_the_map_is_of_the_evaluation_plane(application):
+    window = window_with(two_photon_cousa())
+    panel = shown_map(window)
+    focused = texts(panel)[12]
+    window.model.set_evaluation_plane(window.model.state.image_z - 0.01)
+    settle(window)
+    wait_for(panel)
+    curve = window.model.compute_wavefront_vs_field(points=3)
+    assert panel.result.strehl[2, 2] == pytest.approx(curve.strehl[0, 0], rel=1e-6)
+    assert texts(panel)[12] != focused
+    assert "at the evaluation plane" in panel.notes.full_text
+    window.model.mark_saved()
+    window.close()
+
+
+def test_an_old_map_never_looks_current(window, monkeypatch):
+    """Changing the value shown while the next map is worked out, and after that has failed."""
+    panel = shown_map(window)
+    let_go = threading.Event()
+
+    def fails(_state, _size):
+        let_go.wait(30.0)
+        raise ValueError("no such map")
+
+    monkeypatch.setattr(scan_map_panel, "compute_scan_map", fails)
+    window.model.state.image_z += 1.0
+    settle(window)
+    assert title(panel).endswith(COMPUTING_SUFFIX)
+    for view in (RMS_WAVEFRONT, STREHL):
+        panel.choose(view)
+        assert title(panel).endswith(COMPUTING_SUFFIX) and len(panel.texts) == 25
+    let_go.set()
+    wait_for(panel)
+    for view in (RMS_WAVEFRONT, STREHL):
+        panel.choose(view)
+        assert title(panel) == "Failed (hover for why)" and panel.texts == []
+    assert panel.plot_widget.toolTip() == "no such map" and panel.notes.full_text == ""
+
+
+def test_choosing_another_position_of_the_scan_works_nothing_out(window):
+    state = window.model.state
+    count = len(state.fields)
+    state.fields += [replace(light, diameter_mm=1.0) for light in state.fields]
+    panel = shown_map(window)
+    before = panel.result
+    window.select_field(3)
+    settle(window)
+    assert not panel.job.busy and panel.result is before
+    assert COMPUTING_SUFFIX not in title(panel)
+    window.select_field(count)  # the other beam
+    settle(window)
+    assert panel.job.busy
+    wait_for(panel)
+    assert "1 mm beam" in title(panel)

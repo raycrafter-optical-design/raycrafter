@@ -5,7 +5,14 @@ from dataclasses import replace
 import pytest
 
 from raycrafter.core import field_names, scanners
-from raycrafter.core.examples import galvo_pair_scan_tube_catalogue, parabolic_scan_engine
+from raycrafter.core.evaluation_plane import evaluated_state
+from raycrafter.core.examples import (
+    galvo_pair_scan_tube_catalogue,
+    parabolic_scan_engine,
+    parabolic_scan_engine_catalogue,
+    relay_4f_galvos_catalogue,
+)
+from raycrafter.core.model import OpticalModel
 from raycrafter.core.state import OpticalState
 from raycrafter.core.wavefront_results import compute_wavefront_vs_field
 from raycrafter.report import scan_fields
@@ -96,3 +103,45 @@ def test_titles_have_one_kind_of_colon():
 def test_the_report_says_the_same_line_in_its_own_words():
     state = galvo_pair_scan_tube_catalogue()
     assert scan_fields.swung_text(state, 0) == "X scan swung, Y scan at \N{MINUS SIGN}5°"
+
+
+SWEEPS = (
+    "compute_wavefront_vs_field",
+    "compute_rms_vs_field",
+    "compute_field_curvature",
+    "compute_distortion",
+    "compute_vignetting",
+    "compute_footprint",
+    "compute_two_photon_scan",
+    "compute_back_aperture",
+)
+
+
+@pytest.mark.parametrize("second_is_fast", [False, True])
+@pytest.mark.parametrize("example", [relay_4f_galvos_catalogue, parabolic_scan_engine_catalogue])
+def test_every_sweep_works_with_the_evaluation_plane_in_front_of_the_second_scanner(
+    example, second_is_fast
+):
+    """The design is cut off there, but its fields keep both scan angles. Once at the focus
+    between the scanners, and once close to the second."""
+    model = OpticalModel(empty=True)
+    model.state = state = example()
+    for light in state.fields:
+        light.wavelength_nm = 920.0  # long enough for two photons
+    state.selected_field_index = 0  # off the axis for both
+    first, second = scanners.scanning_mirrors(state)
+    if second_is_fast:
+        state.fast_scanner_id = second.element_id
+    model.set_evaluation_plane(0.5 * (first.z + second.z))
+    model.move_evaluation_plane_to_nearest_focus()
+    plane_z = state.evaluation_z
+    assert first.z < plane_z < second.z
+    for name in SWEEPS:
+        result = getattr(model, name)()
+        assert result.unavailable_reason == "", name
+        if name not in ("compute_footprint", "compute_back_aperture"):  # which names no line, and
+            assert result.scan_line == "x swept", name  # which is of the whole design
+    assert scan_fields.sweep_zero_name(evaluated_state(state), 0) == "axial focus"
+    model.set_evaluation_plane(second.z - 20.0)
+    for name in SWEEPS:
+        getattr(model, name)()  # raises nothing, whether or not there is a focus

@@ -19,7 +19,7 @@ import numpy as np
 
 from raycrafter.core import field_names, scanners
 from raycrafter.core.field_colours import field_colours
-from raycrafter.core.field_names import field_name, swept_line_text
+from raycrafter.core.field_names import field_name, named_angles, swept_line_text
 from raycrafter.core.plot_geometry import detector_fraction_text, field_position_text
 from raycrafter.core.state import AnyField, ColourRule, OpticalState
 
@@ -95,7 +95,8 @@ def swung_text(state: OpticalState, index: int) -> str:
     if not is_scan(state):
         return f"{field_name(index)} swung"
     fast = scanners.fast_number(state)
-    return swept_line_text(state.fields[index], [fast], axis_names(state), angle_text, verb="swung")
+    angles = named_angles(state, state.fields[index], axis_names(state))
+    return swept_line_text(angles, [fast], angle_text, verb="swung")
 
 
 def sweep_zero_name(state: OpticalState, index: int) -> str:
@@ -105,12 +106,14 @@ def sweep_zero_name(state: OpticalState, index: int) -> str:
         return "axial focus"
     fast = scanners.fast_number(state)
     angles = [
-        0.0 if number == fast else angle
-        for number, angle in enumerate(state.fields[index].scan_angles_deg)
+        (name, 0.0 if number == fast else angle)
+        for number, (name, angle) in enumerate(
+            named_angles(state, state.fields[index], axis_names(state))
+        )
     ]
-    if not any(angles):
+    if not any(angle for _name, angle in angles):
         return "axial focus"
-    places = [f"{name} {angle_text(angle)}" for name, angle in zip(axis_names(state), angles)]
+    places = [f"{name} {angle_text(angle)}" for name, angle in angles]
     return f"focus at {', '.join(places)}"
 
 

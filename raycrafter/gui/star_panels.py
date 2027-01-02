@@ -31,6 +31,7 @@ from raycrafter.core.star_test import (
     frame_title,
     frame_width_text,
 )
+from raycrafter.core.state import OpticalState
 from raycrafter.gui.bar_controls import drop_down, group, number_box, page_row
 from raycrafter.gui.phantom_density import PhantomJob, design_key, run_on_copy
 from raycrafter.gui.style import SquareView, label_axes_inside, style_plot
@@ -107,11 +108,14 @@ class PicturePanel(QWidget):
         self.title = text
         self.plot_widget.getPlotItem().setTitle(text, size="10pt", color=self.title_colour)
 
-    def request(self, model: OpticalModel, work, *settings) -> None:
+    def request(self, state: OpticalState, work, *settings) -> None:
         """Start working out the picture of the design (a copy of it) unless it is shown."""
-        state = model.state
         if self.job.request(design_key(state, *settings), run_on_copy(state, work)):
-            self.set_title(self.title.split(COMPUTING_SUFFIX)[0] + COMPUTING_SUFFIX)
+            self.say_computing()
+
+    def say_computing(self) -> None:
+        """Add to the title that what is shown is out of date and its successor on the way."""
+        self.set_title(self.title.split(COMPUTING_SUFFIX)[0] + COMPUTING_SUFFIX)
 
     def _on_finished(self, result: object) -> None:
         if isinstance(result, Exception):
@@ -166,7 +170,7 @@ class StarFieldPanel(PicturePanel):
         """Work out the design's star field on a thread; it is drawn when it comes."""
         width, magnification = self.settings()
         self.request(
-            model,
+            model.state,
             lambda state: compute_star_field(state, width, magnification),
             "star_field",
             width,
@@ -217,7 +221,9 @@ class StarTestPanel(PicturePanel):
     def refresh(self, model: OpticalModel) -> None:
         """Work out the design's star test on a thread; it is drawn when it comes."""
         largest = self.defocus_box.value()
-        self.request(model, lambda state: compute_star_test(state, largest), "star_test", largest)
+        self.request(
+            model.state, lambda state: compute_star_test(state, largest), "star_test", largest
+        )
 
     def show_result(self, result: StarTestResult) -> None:
         """Draw the frames side by side, a row for each star; with none, the title says why."""
