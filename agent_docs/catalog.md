@@ -235,7 +235,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - In the search window (`c.strehl_adapter`): the list from `needed`, "not sure" unless `is_sure`, then the focus and the
     plain spacers in its own words (`advice` would say the list twice); lens counts by `position` in `designs` (0: the one
     beside them of that `name`, or none), under `lens_count_advice`; `adjusted_gap` in the design's notes.
-  - `c.search_finish` too: `step_shares` (`StepShares`: how each engine divides its progress bar), `BestSoFar` (`on_better`).
+  - `c.search_finish` too: `step_shares` (`StepShares`: how each engine divides its progress bar), `BestSoFar` (`on_better`),
+    `judge_in_turn` (the builds of the designs, then of those beside them: scan lens and relay search; #627: the others still have a loop of their own).
   - Tests: unit `test_adjustments` (known answers, against `Bench.what_if`) `test_lens_counts` `test_search_finish`.
 - Scan lens and tube lens together from catalogue lenses (#593): mirror, scan lens, tube lens, back aperture; parallel in, parallel out.
   - `c.relay_task`: `RelayTask`, `Relays`. `complete` sets in closed form one gap in the scan lens (its focal length, free in a

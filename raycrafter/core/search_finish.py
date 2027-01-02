@@ -24,7 +24,7 @@ from raycrafter.core.lens_counts import (
     lens_count_advice,
     quality_by_lens_count,
 )
-from raycrafter.core.searched_design import Stopped
+from raycrafter.core.searched_design import AsBuilt, Stopped
 from raycrafter.core.tube_lens_result import FoundDesign, TubeLensResult
 from raycrafter.core.work_sharing import in_order, workers_at_work
 
@@ -144,6 +144,53 @@ class BestSoFar:
         if self.on_better is not None and design.score > self.score:
             self.score = design.score
             self.on_better(design)
+
+
+def judge_in_turn(
+    designs: Sequence[FoundDesign],
+    compared: Sequence[FoundDesign],
+    build: Callable[[FoundDesign, Progress, AsBuilt | None], None],
+    progress: Progress,
+    best_so_far: BestSoFar,
+    word: str = "design",
+) -> bool:
+    """Work out the quality as built of the designs, then of those they are compared with. True if it
+    was stopped before the end.
+
+    Parameters
+    ----------
+    designs, compared : sequence of FoundDesign
+    build : callable
+        Works it out for one, given how to report progress and the best of the designs before it (None for
+        one to compare with, which gets every build). It raises ``Stopped`` to end it all.
+    progress : callable
+        The fraction is that of this step.
+    best_so_far : BestSoFar
+        Told of each of ``designs``.
+    word : str
+        What one is called in the progress.
+    """
+    jobs = [*designs, *compared]
+    best: AsBuilt | None = None
+    for number, design in enumerate(jobs):
+
+        def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
+            progress(
+                (number + fraction) / len(jobs),
+                f"As built, {word} {number + 1} of {len(jobs)} ({name}): {text}",
+            )
+
+        found = number < len(designs)
+        try:
+            build(design, tell, best if found else None)
+        except Stopped:
+            return True
+        if found:
+            best_so_far.add(design)
+        built = design.measures.as_built
+        if built is not None and (best is None or built.median_strehl > best.median_strehl):
+            best = built
+    return False
 
 
 def _adjustments_sentence(has_image: bool) -> str:

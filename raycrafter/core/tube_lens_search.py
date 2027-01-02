@@ -60,6 +60,7 @@ from raycrafter.core.oriented_lenses import (
 )
 from raycrafter.core.own_design_parabolas import is_parabola
 from raycrafter.core.relay_request import RelayRequest, light_of
+from raycrafter.core.scanned_judge import why_light_is_lost
 from raycrafter.core.scanner_setting import ScannerSetter
 from raycrafter.core.search_finish import (
     BestSoFar,
@@ -521,14 +522,10 @@ def _notes_on(
 
 def _why_dropped(design: FoundDesign, request: TubeLensRequest, clearance_mm: float) -> str:
     """Why RayCrafter's check refuses a design the fast code let through; "" if it does not."""
-    measures = design.measures
-    if measures.light_through < 0.999:
-        return "light is lost at a rim"
-    if measures.warnings:
-        return "light passes outside a clear aperture"
-    if measures.smallest_air_mm is not None and measures.smallest_air_mm < 0.9 * clearance_mm:
-        return "two lenses come too close"
-    off = abs(measures.focal_length_mm / request.focal_length_mm - 1.0)
+    reason = why_light_is_lost(design.measures, clearance_mm)
+    if reason:
+        return reason
+    off = abs(design.measures.focal_length_mm / request.focal_length_mm - 1.0)
     if not off <= 1.05 * request.focal_tolerance_percent / 100.0 + FOCAL_LENGTH_SHOWN:
         return "the focal length is out of tolerance"
     assert design.space_and_pulse is not None

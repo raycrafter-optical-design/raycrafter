@@ -84,6 +84,7 @@ from raycrafter.core.search_finish import (
     advise_designs,
     compare_lens_counts,
     in_turn,
+    judge_in_turn,
     step_shares,
     strehl_together,
 )
@@ -102,7 +103,6 @@ from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
     PlacedPart,
-    Stopped,
     build_bought_lens,
     build_design,
     measure_as_asked,
@@ -767,34 +767,14 @@ def _judge_as_built(
     stop: Stop,
     best_so_far: BestSoFar,
 ) -> bool:
-    """Work out the quality as built of the designs, then of those they are compared with.
-    True if it was stopped before the end."""
-    jobs = designs + compared
-    best: AsBuilt | None = None
-    for number, design in enumerate(jobs):
+    """``judge_in_turn`` with fewer builds for those the designs are compared with."""
+    fewer = replace(request, as_built_builds=min(request.as_built_builds, COMPARED_BUILDS))
 
-        def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
-            progress(
-                (number + fraction) / len(jobs),
-                f"As built, design {number + 1} of {len(jobs)} ({name}): {text}",
-            )
+    def build(design: FoundDesign, tell: Progress, best: AsBuilt | None) -> None:
+        found = any(design is each for each in designs)
+        _add_as_built(design, request if found else fewer, tell, stop, best)
 
-        found = number < len(designs)
-        asked = (
-            request
-            if found
-            else replace(request, as_built_builds=min(request.as_built_builds, COMPARED_BUILDS))
-        )
-        try:
-            _add_as_built(design, asked, tell, stop, best if found else None)
-        except Stopped:
-            return True
-        if found:
-            best_so_far.add(design)
-        built = design.measures.as_built
-        if built is not None and (best is None or built.median_strehl > best.median_strehl):
-            best = built
-    return False
+    return judge_in_turn(designs, compared, build, progress, best_so_far)
 
 
 def put_scan_lens_on_bench(design: FoundDesign, request: ScanLensRequest) -> None:

@@ -94,6 +94,7 @@ from raycrafter.core.relay_to_buy import (
 )
 from raycrafter.core.scan_lens_combinations import twins_of
 from raycrafter.core.scan_lens_result import poor_sentence
+from raycrafter.core.scanned_judge import why_light_is_lost
 from raycrafter.core.sealed_parts import elements_of_first
 from raycrafter.core.search_finish import (
     TOGETHER_BUILT,
@@ -104,6 +105,7 @@ from raycrafter.core.search_finish import (
     advise_designs,
     compare_lens_counts,
     in_turn,
+    judge_in_turn,
     strehl_together,
 )
 from raycrafter.core.search_limits import (
@@ -117,7 +119,6 @@ from raycrafter.core.search_pupil import light_sentence
 from raycrafter.core.searched_design import (
     GOOD_STREHL,
     AsBuilt,
-    Stopped,
     as_built,
 )
 from raycrafter.core.tube_lens_result import (
@@ -153,6 +154,7 @@ from raycrafter.lenscatalog.catalog import (
 from raycrafter.lenscatalog.vendors import load_catalog
 
 MOUNTING_LOSS_WEIGHT = 1.2
+CLEARANCE_MM = 1.0  # the least air between two lenses
 MEASURED_PER_DESIGN = 2.0  # relays that RayCrafter measures, for each that is wanted
 EXTRA_AS_BUILT = 0
 FIRST_BUILDS = 15  # of each relay, to choose those that are built in full
@@ -317,14 +319,11 @@ def _measured(
 
 def _why_not(design: RelayDesign, request: RelayRequest) -> str:
     """Why RayCrafter's check refuses a relay the fast code let through; "" if it does not."""
-    measures, relay = design.measures, design.relay
+    relay = design.relay
     assert relay is not None and design.space_and_pulse is not None
-    if measures.light_through < 0.999:
-        return "light is lost at a rim"
-    if measures.warnings:
-        return "light passes outside a clear aperture"
-    if measures.smallest_air_mm is not None and measures.smallest_air_mm < 0.9:
-        return "two lenses come too close"
+    reason = why_light_is_lost(design.measures, CLEARANCE_MM)
+    if reason:
+        return reason
     if not 100.0 * relay.wander_share <= request.wander_limit_percent + WANDER_ROUNDING_PERCENT:
         return f"the beam wanders too far on {request.arrives_at}"
     if is_over(design.bow_um_with(request.objective_focal_mm), request.largest_bow_um):
@@ -498,34 +497,15 @@ def _judge_as_built(
     stop: Stop,
     best_so_far: BestSoFar,
 ) -> bool:
-    """Work out the quality as built of the designs, then of those they are compared with. True
-    if it was stopped before the end. A design clearly behind the best before it gets fewer builds, so
-    one put last changes nothing in the others."""
-    jobs = [*designs, *compared]
-    best: AsBuilt | None = None
-    for number, design in enumerate(jobs):
+    """``judge_in_turn`` with fewer builds for the pairs to buy. A design clearly behind the best before
+    it gets fewer too, so one put last changes nothing in the others."""
+    fewer = replace(request, as_built_builds=min(request.as_built_builds, COMPARED_BUILDS))
 
-        def tell(fraction: float, text: str, number: int = number, name: str = design.name) -> None:
-            progress(
-                (number + fraction) / len(jobs),
-                f"As built, relay {number + 1} of {len(jobs)} ({name}): {text}",
-            )
+    def build(design: FoundDesign, tell: Progress, best: AsBuilt | None) -> None:
+        asked = fewer if design.kind in (BOUGHT, PLOSSLS) else request
+        _add_as_built(design, asked, tell, stop, best)
 
-        found = number < len(designs)
-        few = min(request.as_built_builds, COMPARED_BUILDS)
-        asked = (
-            replace(request, as_built_builds=few) if design.kind in (BOUGHT, PLOSSLS) else request
-        )
-        try:
-            _add_as_built(design, asked, tell, stop, best if found else None)
-        except Stopped:
-            return True
-        built = design.measures.as_built
-        if found and built is not None:
-            best_so_far.add(design)
-        if built is not None and (best is None or built.median_strehl > best.median_strehl):
-            best = built
-    return False
+    return judge_in_turn(designs, compared, build, progress, best_so_far, "relay")
 
 
 def _advice_for_relay(

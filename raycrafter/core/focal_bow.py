@@ -172,7 +172,7 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
         to_mirror = to_mirror or (stand_in_mm is None and _goes_to_mirror(whole))
         um = parallel_at_sample_um(1.0 / focal_mm**2, to_mirror=to_mirror)
         return SampleScale(share * um, after_mirror if to_mirror else lens)
-    objective = _objective(at_end)
+    objective = objective_lenses(at_end)
     if objective:
         index = image_index(at_end, at_end.selected_field.wavelength_nm)
         in_sample = 1.0
@@ -185,7 +185,7 @@ def sample_scale(state: OpticalState, collimated: bool = False) -> SampleScale |
     return SampleScale(share * at_sample_um(1.0), f"{lens} and a tube lens of {TUBE_LENS_MM:g} mm")
 
 
-def _objective(state: OpticalState) -> list[PlacedLens]:
+def objective_lenses(state: OpticalState) -> list[PlacedLens]:
     """The lenses of the objective at the sample; none without one. It is behind the last mirror that
     scans: one in front of it only brings the light. A scan lens may be marked as the
     back aperture too, and then is none: its focal length is over ``LONGEST_OBJECTIVE_MM``."""
@@ -300,7 +300,7 @@ def _to_the_end(
     if here.unavailable_reason or end.unavailable_reason:
         return None
     parallel_end = not end.has_image and end.is_collimated
-    if not (end.has_image or parallel_end or _objective(whole)):
+    if not (end.has_image or parallel_end or objective_lenses(whole)):
         # A tube lens a little out of place: the light is nearly parallel, and its tiny NA says
         # nothing. Behind an objective it goes to the sample, in focus or not.
         return None
