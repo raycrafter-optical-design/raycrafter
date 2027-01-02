@@ -1,6 +1,5 @@
 """Fixtures for the GUI tests: build windows off screen and drive them from code."""
 
-import gc
 import os
 import sys
 from pathlib import Path
@@ -19,6 +18,7 @@ if sys.platform == "win32":
     windows_folder = os.environ.get("SystemRoot", r"C:\Windows")
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(windows_folder, "Fonts"))
 
+from PyQt6 import sip  # noqa: E402
 from PyQt6.QtCore import QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QGuiApplication, QWindow  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
@@ -36,8 +36,17 @@ from raycrafter.gui.main_window import MainWindow  # noqa: E402
 
 @pytest.fixture(scope="module")
 def application():
-    """One QApplication for all GUI tests (Qt allows only one per process)."""
-    return QApplication.instance() or QApplication([])
+    """One QApplication for the GUI tests of a file (Qt allows only one at a time).
+
+    It is destroyed after them, and Qt then frees what the file's windows hold, which are kept as
+    Python objects (``keep_windows_alive``). Only dropping it here is not enough: on Linux something
+    else came to hold it, so that the windows of all files added up to 13 GB in one process, and
+    GitHub's machines stopped without a word.
+    """
+    running = QApplication.instance() or QApplication([])
+    yield running
+    if not sip.isdeleted(running):
+        sip.delete(running)
 
 
 @pytest.fixture(autouse=True)
@@ -161,15 +170,3 @@ def keep_windows_alive():
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(MainWindow, "__init__", init_and_keep)
         yield
-
-
-@pytest.fixture(scope="module", autouse=True)
-def free_what_tests_leave():
-    """Free what a file's tests leave behind, once they are done.
-
-    Objects that refer to each other, with their rays and pictures, are freed only when Python looks
-    through all objects. The more there are, the less often it does, and ``OPENED_WINDOWS`` makes them
-    many: a process then grew to 13 GB, and GitHub's machines stopped without a word.
-    """
-    yield
-    gc.collect()
