@@ -1161,8 +1161,12 @@ def subject_line(scene: ImageScene, has_builds: bool = True) -> str:
         return f"{scene.asked}. The Strehl ratio is that of the image an ideal lens makes of the parallel light."
     if not scene.is_relay:
         return f"{scene.asked}."
+    the_rest = "the objective and any relay in front"
+    if scene.ends_at_mirror:
+        the_rest = "the scan lens and tube lens behind it"
     return (
-        f"{scene.asked}. The light behind a relay is parallel, so an ideal lens at the {scene.goes_onto} makes "
+        f"{scene.asked}. These Strehl ratios are of the relay alone: {the_rest} will change them, mostly for "
+        f"the worse. The light behind a relay is parallel, so an ideal lens at the {scene.goes_onto} makes "
         "an image of it: it adds no error of its own, and the Strehl ratio, field curvature and distortion "
         "are those of the relay."
     )

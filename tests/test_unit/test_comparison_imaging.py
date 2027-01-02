@@ -176,6 +176,7 @@ def test_a_relay_onto_a_mirror_shows_no_image_plane_to_build_and_old_results_say
     parts = said[said.index("Parts and distances") :].split("Along the axis")[0]
     assert "AC254-100-A" in parts and "Paraxial" not in parts and "Image plane" not in parts
     assert "behind the ideal lens at the next mirror" in said
+    assert "of the relay alone: the scan lens and tube lens behind it will change them" in said
     old = replace(one, figures=SearchFigures(practice=0.8))
     said = page([old, old], scene)
     assert "older RayCrafter" in said and "No builds were simulated" not in said
