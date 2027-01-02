@@ -522,15 +522,21 @@ def _relay_focused(
     """The relay with the image behind its ideal lens in focus; where that is clearly off the focal
     plane, with the gap between its halves set first, as the light is to leave parallel."""
     trial = copy.deepcopy(state)
+    every_field, selected = trial.fields, trial.selected_field_index
+    if not light.flat_field:  # then it need only be parallel straight on
+        trial.fields, trial.selected_field_index = every_field[: len(light.wavelengths_nm)], 0
     focus_relay(trial, light)
+    trial.fields, trial.selected_field_index = every_field, selected
     ideal = trial.elements[-1]
     assert isinstance(ideal, PlacedLens) and ideal.paraxial_focal_length_mm is not None
     off_mm = trial.image_z - ideal.z - ideal.paraxial_focal_length_mm
     if abs(off_mm * spacing_per_focus(trial, tube_focal_mm)) <= FOCUSED_WITHIN_MM:
+        focus_relay(trial, light)
         return trial
     found, apart_mm = parallel_on_the_whole(state, light, scan_count)
     if apart_mm == 0.0:
         raise ValueError(NOT_PARALLEL)
+    focus_relay(found, light)
     return found
 
 

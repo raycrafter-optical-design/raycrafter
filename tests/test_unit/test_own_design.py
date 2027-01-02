@@ -152,10 +152,6 @@ def test_a_design_found_gets_the_same_figures_as_ones_own(searched):
         assert own.design.kind == OWN
         # The bench with a mirror has the lenses up to a millimetre from where they were judged
         off = 2e-3 if bench is result.benches[found.key] else 8e-3
-        if search == MIRROR_RELAY:
-            # On the bench its halves are moved until the light is parallel over the whole scan: 1.7 mm
-            # with this curved focal plane (#646), which makes it another relay, a little better
-            off = 2e-2
         assert figures(own.design) == pytest.approx(figures(found), abs=off)
         if bench is result.benches[found.key]:
             assert list(map(as_shown, own.design.parts)) == list(map(as_shown, found.parts))

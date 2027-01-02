@@ -280,14 +280,21 @@ def parallel_on_the_whole(
     the Strehl ratio at full scan was then 0.35 where the search said 0.71. That focus is brought to
     the ideal lens's focal plane here, so that the bench shows what was judged. As the light's
     curvature goes with the space, a few steps of the secant do.
+
+    Where the focal plane may be curved (not ``Light.flat_field``) every angle was judged in its own
+    focus, so the light need only be parallel straight on, as the design has it (#646).
     """
+    fields, selected = state.fields, state.selected_field_index
+    looked_at = fields if light.flat_field else fields[: len(light.wavelengths_nm)]
 
     def moved(apart_mm: float) -> tuple[OpticalState, float]:
         made = copy.deepcopy(state)
         for element in made.elements[scan_count:]:
             element.z += apart_mm
         made.image_z += apart_mm
+        made.fields, made.selected_field_index = list(looked_at), 0
         refocus_evenly(made, light)
+        made.fields, made.selected_field_index = list(fields), selected
         ideal = made.elements[-1]
         assert isinstance(ideal, PlacedLens) and ideal.paraxial_focal_length_mm is not None
         return made, made.image_z - ideal.z - ideal.paraxial_focal_length_mm
@@ -379,7 +386,11 @@ def put_between_mirrors(
             design.notes.append(
                 f"On the bench scan lens and tube lens stand {abs(apart_mm):.1f} mm "
                 f"{'further apart' if apart_mm > 0.0 else 'closer together'} than in the list of gaps: "
-                "the light is then as parallel as it can be over the whole scan, not just straight on"
+                + (
+                    "the light is then as parallel as it can be over the whole scan, not just straight on"
+                    if light.flat_field
+                    else "the light is then parallel straight on"
+                )
             )
     mirror_z = model.state.elements[-1].z  # of the ideal lens that the relay was judged with
     model.delete_element(len(model.state.elements) - 1)
