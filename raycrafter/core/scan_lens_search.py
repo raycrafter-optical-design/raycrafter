@@ -52,7 +52,6 @@ from raycrafter.core.scan_lens_growth import (
 )
 from raycrafter.core.scan_lens_measures import (
     field_at_a_glance,
-    measure_scan,
     refocus_evenly,
     scan_measures,
 )
@@ -105,6 +104,7 @@ from raycrafter.core.searched_design import (
     Stopped,
     build_bought_lens,
     build_design,
+    measure_as_asked,
 )
 from raycrafter.core.state import OpticalState
 from raycrafter.core.tube_lens_result import (
@@ -317,7 +317,7 @@ def _measured(
         candidate.focus_mm,
     )
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     return ScanDesign(
         kind=kind,
         name=_name(candidate.parts),
@@ -483,7 +483,7 @@ def _set_up_bought(
     light, room = _light(request), request.least_mirror_room_mm
     makers_mm = whitebox.scan_mirror_distance_mm(entry.part_number) or room
     state, mirror_mm, notes = _best_mirror(entry, makers_mm, request, catalog)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     # A black box used beyond what it was fitted for says so, for each field by its number
     notes += dict.fromkeys(each.split(": ", 1)[-1] for each in measures.warnings)
     if measures.light_through < 0.999:
@@ -573,7 +573,7 @@ def _best_mirror(
 def _at_angle(state: OpticalState, light: Light, catalog: LensCatalog) -> AtAngle:
     """A design set up for ``light``, on the flat plane that is best for it, in brief."""
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     return AtAngle(light.field_deg, measures.strehl, measures.light_through)
 
 

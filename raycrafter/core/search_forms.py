@@ -285,6 +285,50 @@ def coating_row() -> Row:
     )
 
 
+# Whether the field has to be flat (#646)
+USED_FOR, FOR_CAMERA, FOR_SCANNING = "used_for", "camera", "scanning"
+FOCAL_PLANE, FLAT_FIELD = "focal_plane", "flat_field"
+
+
+def focal_plane_row(shown: Callable[[Values], bool] | None = None) -> Row:
+    """Whether field curvature and tilt of the focal plane count as blur (``core.own_focus``, #646)."""
+    return Row(
+        FOCAL_PLANE,
+        "Focal plane",
+        (
+            Box(
+                FLAT_FIELD,
+                JOINED,
+                False,
+                choices=((False, "may be curved or tilted"), (True, "must be flat")),
+                tip="Whether the whole scan has to be sharp on one flat plane",
+                before=lambda _values: True,  # so were they all judged
+            ),
+        ),
+        shown=shown,
+        words_below=True,
+    )
+
+
+def must_be_flat(values: Values) -> bool:
+    """Whether the whole field has to be sharp on one flat plane; on a camera it has."""
+    if values.get(USED_FOR, FOR_SCANNING) == FOR_CAMERA:
+        return True
+    return bool(values.get(FLAT_FIELD, True))
+
+
+def focal_plane_words(values: Values) -> str:
+    """What the choice of ``focal_plane_row`` means."""
+    if must_be_flat(values):
+        return "For thin or flat samples: field curvature counts as blur."
+    return "For thick tissue: every point is judged in its own focus, and the bow is said beside."
+
+
+def flat_words(values: Values) -> str:
+    """How the search judged, for what was asked in one line."""
+    return ", flat focal plane" if must_be_flat(values) else ", focal plane may be curved"
+
+
 def within_box(key: str, start_percent: float) -> Box:
     """How far from the number in front of it a design may be."""
     return number(
@@ -588,6 +632,7 @@ def tube_lens_form() -> SearchForm:
             "beam": back_aperture_words(values),
             "focal": magnification_words(values, values["focal_mm"]) or EXACT_WITH_A_GAP,
             "to_lens": chosen if values[TO_LENS_HOW] == ANY_DISTANCE else FROM_THE_BACK,
+            FOCAL_PLANE: focal_plane_words(values),
             "lenses": lens_number_words(
                 values, 3, "", "A third lens is often worthwhile.", _tube_minutes
             ),
@@ -663,6 +708,20 @@ def tube_lens_form() -> SearchForm:
                 ),
             ),
             colours_row(VISIBLE_NM, TOGETHER),
+            Row(
+                USED_FOR,
+                "Used for",
+                (
+                    Box(
+                        USED_FOR,
+                        JOINED,
+                        FOR_CAMERA,
+                        choices=((FOR_CAMERA, "a camera"), (FOR_SCANNING, "scanning")),
+                        tip="A camera needs a flat image; a scanned image of thick tissue does not",
+                    ),
+                ),
+            ),
+            focal_plane_row(lambda values: values[USED_FOR] == FOR_SCANNING),
             lenses_row(3, 3),
         ),
         more=(
@@ -684,6 +743,7 @@ def tube_lens_form() -> SearchForm:
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, back aperture {values['beam_mm']:g} mm, "
             f"{asked_words(values)}, {in_words(values)}"
+            f"{flat_words(values) if values[USED_FOR] == FOR_SCANNING else ''}"
         ),
         outlook=lambda values: [
             (
@@ -719,7 +779,7 @@ def scan_lens_form() -> SearchForm:
             ),
             values["focal_mm"],
             "scanner",
-            "flat image",
+            "flat image" if must_be_flat(values) else "image",
             MIRROR,
             to_lens_words=f"{AT_LEAST} {to_lens_mm:g} mm",
         )
@@ -738,7 +798,8 @@ def scan_lens_form() -> SearchForm:
             _scan_minutes,
         )
         angle = f"scans a line {image_mm:.1f} mm long"
-        return {**shared_hints(values), "angle": angle, "lenses": lenses}
+        plane = focal_plane_words(values)
+        return {**shared_hints(values), "angle": angle, "lenses": lenses, FOCAL_PLANE: plane}
 
     def problem(values: Values) -> tuple[str, str]:
         if values["longest"] < 0.5 * values["focal_mm"]:
@@ -748,7 +809,7 @@ def scan_lens_form() -> SearchForm:
     return SearchForm(
         SCAN_LENS,
         "Scan lens",
-        "Turns the angles of a scanning mirror into places on a flat image.",
+        "Turns the angles of a scanning mirror into places on an image.",
         rows=(
             scanner_row(4.0),
             Row(
@@ -783,6 +844,7 @@ def scan_lens_form() -> SearchForm:
                 held=AT_LEAST,
             ),
             colours_row(LASER_NM),
+            focal_plane_row(),
             lenses_row(MOST_SCAN_LENSES, 3, fewest=2),
         ),
         more=(
@@ -797,7 +859,7 @@ def scan_lens_form() -> SearchForm:
         asked=lambda values: (
             f"f = {values['focal_mm']:g} mm, beam diameter {values['beam_mm']:g} mm "
             f"({profile_words(values)}), "
-            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}"
+            f"\u00b1{values['angle_deg']:g}\u00b0, {in_words(values)}{flat_words(values)}"
         ),
         outlook=lambda values: [
             (

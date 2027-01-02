@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from raycrafter.core.search_limits import (
@@ -132,6 +132,10 @@ class TubeLensRequest(SearchLimits):
         True where the light has a fixed NA at the focus and a fixed width there, as that of a source
         that is collimated (``collimator_adapter``): a design is then measured with a beam in
         proportion to its own focal length. False: every design gets ``beam_diameter_mm``.
+    flat_field : bool
+        True if the whole field must be sharp on one flat plane, as on a camera. False if each place in
+        it may have a focus of its own, as in a scanned image of thick tissue: field curvature then
+        does not count as blur, in the ranking or in the simulated builds (``core.own_focus``, #646).
     """
 
     focal_length_mm: float
@@ -158,6 +162,7 @@ class TubeLensRequest(SearchLimits):
     as_built_builds: int = 60
     adjustments: bool = True
     beam_profile: str = EVEN
+    flat_field: bool = field(default=True, kw_only=True)
     fixed_na: bool = False
 
     @property

@@ -20,8 +20,6 @@ from raycrafter.core.searched_design import (
     _plain,
     _selected,
     each_in_focus,
-    focus_each_wavelength,
-    measure,
     reported_fields,
     shares_through,
 )
@@ -96,20 +94,11 @@ def refocus_evenly(state: OpticalState, light: Light) -> float:
     return state.image_z
 
 
-def measure_scan(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
-    """``searched_design.measure``, with the focus set for each wavelength by itself where one is used
-    at a time (``Light.own_focus``)."""
-    measures = measure(state, light, catalog)
-    if light.own_focus:
-        focus_each_wavelength(measures, state, len(light.wavelengths_nm))
-    return measures
-
-
 def _strehls(state: OpticalState, light: Light) -> np.ndarray:
-    """The Strehl ratio of each field, each wavelength in its own focus with ``Light.own_focus``."""
-    if light.own_focus:
+    """The Strehl ratio of each field, in the focus that ``measure_as_asked`` gives it."""
+    if light.own_focus or not light.flat_field:
         try:
-            return each_in_focus(state, len(light.wavelengths_nm))[0]
+            return each_in_focus(state, light)[0]
         except ValueError:  # no light of a field gets through
             return np.zeros(1)
     return np.array([compute_psf(each, with_picture=False).strehl for each in _each_field(state)])

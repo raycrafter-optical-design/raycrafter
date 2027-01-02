@@ -2,7 +2,7 @@
 
 ## Scope
 `c.analysis` `c.transmitted_beam` `c.trace_agreement` `c.spots` `c.mtf` `c.mtf_points` `c.mtf_pupil` `c.geometric_mtf` `c.distortion` `c.field_sweep` `c.collimation` `c.focal_rays` `c.overlays`
-`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
+`c.glass_path` `c.transmission` `c.face_reflection` `c.ray_losses` `c.polarisation` `c.light_on_target` `c.source_power` `c.dispersion` `c.vignetting` `c.clear_aperture` `c.wavefront` `c.pupil_wave` `c.summed_sphere` `c.wavefront_results` `c.own_focus` `c.focal_bow` `c.scan_map` `c.far_field` `c.strehl_bound` `c.rim_diffraction` `c.ideal_lens_path` `c.sine_lens`
 `c.polychromatic` `c.beam_crossing` `c.image_simulation` `c.image_shadows` `c.focus_curves` `c.availability` `c.design_summary` `c.light_guide_image`
 `c.pupil_fit` `c.rim_quadrature` `c.pupil_quadrature` `c.cut_pupil_quadrature` `c.best_focus` `c.spot_pupil` `c.shadow_quadrature` `c.pupil_grid_map` `c.light_cut_policy` `c.seidel` `c.seidel_chief_ray` `c.wavefront_map` `c.zernike`
 `c.encircled_energy` `c.telecentricity` `c.pupil_density` `c.footprint_diagram` `c.alignment_card` `c.height_colours`
@@ -588,6 +588,10 @@ choose, as Zemax's plot, else -1 to 1) and
   its highest (another place with strong astigmatism; `brightest_place`, shared with `c.far_field`), `shift_mm` from the RMS one (bow,
   tilt). Nothing traced; 4 ms, some 16 with the search (Strehl < 0.8). `OS.ignore_field_curvature` (None: where a mirror scans) is
   read only through `ignores_field_curvature(state)`. Tests: `test_own_focus` `test_tolerance_own_focus`.
+- In the searches (#646): `Light.flat_field` <- request `flat_field` (tube lens True; scan lens, relay False; form row `focal_plane_row`,
+  searches saved before: flat). `fast_trace` and `even_focus` then share no plane between angles; `searched_design.judge_in_focus` ->
+  `strehl` at own foci, `strehl_on_flat_plane`, `bow_mm`. `set_light` puts the choice on the state, so builds and bench judge alike.
+  `c.focal_bow`: a bow in um at the sample (15 mm objective, 200 mm tube lens, water), large over `LARGE_BOW_UM`. Tests: `test_search_own_focus`.
 - `c.far_field` (#596): the PSF of light that leaves parallel (`wavefront.leaves_parallel`), as an angle. `compute_psf` hands it
   the traced wave: `fill_far_field` -> `PsfResult.far_field` (`FarField`: µrad, Airy angle, `airy_half_widths_urad` (x, y: an ellipse with a cylinder), FWHM
   along x and y (NaN under Strehl 0.1), `strehl_refocused`, `rms_refocused_waves`, `vergence_x_dioptres`, `vergence_y_dioptres`); None for light with an image. The sizes in µm stay empty unless `focal_length_mm` (a

@@ -440,6 +440,8 @@ def _add_versions(
     except ValueError as reason:
         design.notes.append(f"The {scanner or 'scan mirror'} is not shown on the bench: {reason}")
         return
+    # A scan is judged without its field curvature by itself: say so where the search counted it
+    scanning.ignore_field_curvature = not light.flat_field
     named = scanner or PLAIN_MIRROR
     if colours > 1:
         named += f", {light.wavelengths_nm[light.reference]:g} nm"

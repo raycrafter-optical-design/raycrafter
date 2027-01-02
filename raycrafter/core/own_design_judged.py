@@ -44,7 +44,7 @@ from raycrafter.core.relay_measures import (
 )
 from raycrafter.core.relay_request import RelayRequest, light_of
 from raycrafter.core.relay_result import RelayDesign, over_the_wander_limit, relay_name
-from raycrafter.core.scan_lens_measures import measure_scan, refocus_evenly, scan_measures
+from raycrafter.core.scan_lens_measures import refocus_evenly, scan_measures
 from raycrafter.core.scan_lens_request import ScanLensRequest, less_mirror_room
 from raycrafter.core.scan_lens_result import ScanDesign
 from raycrafter.core.scan_lens_search import put_scan_lens_on_bench
@@ -52,7 +52,7 @@ from raycrafter.core.sealed_parts import is_gap_fixed, with_focus_as_set
 from raycrafter.core.search_finish import advise_designs
 from raycrafter.core.search_limits import compared_notes, space_and_pulse
 from raycrafter.core.search_report import OWN
-from raycrafter.core.searched_design import DesignMeasures, measure, refocus
+from raycrafter.core.searched_design import DesignMeasures, measure, measure_as_asked, refocus
 from raycrafter.core.state import AnyElement, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tube_lens_request import TubeLensRequest
 from raycrafter.core.tube_lens_result import FoundDesign
@@ -99,7 +99,7 @@ def tube_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, pupil_mm)
     refocus(state, light)
-    measures = measure(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     return FoundDesign(
@@ -121,7 +121,7 @@ def scan_lens_judged(
     notes += _nothing_behind(own)
     state = _focused(own, light, mirror_mm)
     refocus_evenly(state, light)
-    measures = measure_scan(state, light, catalog)
+    measures = measure_as_asked(state, light, catalog)
     notes += _focal_length_note(measures, request)
     notes += _image_notes(measures, request)
     scan = scan_measures(state, light, measures, catalog)

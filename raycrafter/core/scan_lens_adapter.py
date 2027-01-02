@@ -20,7 +20,13 @@ from raycrafter.core.scan_lens_result import ScanDesign, ScanLensResult
 from raycrafter.core.scan_lens_search import find_scan_lenses, shares_of
 from raycrafter.core.search_adapter import News, Stop, preferred_of, suppliers_of
 from raycrafter.core.search_form import SearchForm, Values, wavelengths_of
-from raycrafter.core.search_forms import FOCAL_WITHIN, fill_words, profile_of, scan_lens_form
+from raycrafter.core.search_forms import (
+    FOCAL_WITHIN,
+    fill_words,
+    must_be_flat,
+    profile_of,
+    scan_lens_form,
+)
 from raycrafter.core.search_report import BOUGHT, SIMPLE, Fact, SearchResult
 from raycrafter.core.search_scanners import (
     furthest_deg,
@@ -101,6 +107,7 @@ def request_of(values: Values) -> ScanLensRequest:
         colours_together=values.get("together", False),  # an older search may say so
         longest_mm=values["longest"],
         most_lenses=values["most_lenses"],
+        flat_field=must_be_flat(values),
         scanner=values["scanner"] or None,
         mirror_width_mm=mirror_width_of(values),
         least_mirror_room_mm=values["to_lens_mm"],

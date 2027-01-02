@@ -89,7 +89,7 @@ from raycrafter.core.searched_design import (
     as_built,
     build_bought_lens,
     build_design,
-    measure,
+    measure_as_asked,
     refocus,
 )
 from raycrafter.core.state import OpticalState
@@ -247,6 +247,7 @@ def _light(request: TubeLensRequest) -> Light:
         request.wavelengths_nm,
         request.colours_together,
         own_focus=one_at_a_time(request),
+        flat_field=getattr(request, "flat_field", True),
         fill_factor=fill_factor(
             request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
         ),
@@ -463,7 +464,7 @@ def _measured(
             candidate.focus_mm,
         )
         refocus(state, light)
-        return state, measure(state, light, catalog)
+        return state, measure_as_asked(state, light, catalog)
 
     state, measures = set_up(_light(request))
     focal_mm = measures.focal_length_mm
@@ -807,7 +808,7 @@ def _bought_lens(request: TubeLensRequest, catalog: LensCatalog) -> tuple[FoundD
             catalog, entry.vendor, entry.part_number, request.pupil_distance_mm, light
         )
         refocus(state, light)
-        measures = measure(state, light, catalog)
+        measures = measure_as_asked(state, light, catalog)
     except ValueError as reason:
         return None, f"{entry.part_number} could not be set up for this light: {reason}"
     # A black box used beyond what it was fitted for says so, for each field by its number

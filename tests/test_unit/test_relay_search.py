@@ -34,6 +34,7 @@ from raycrafter.lenscatalog import whitebox
 from tests.small_relay_table import small_relay_catalog
 
 ASKED = RelayRequest(
+    flat_field=True,  # a focus for each angle: test_search_own_focus
     back_aperture_mm=20.0,
     scan_focal_mm=(50.0, 50.0),
     fewest_lenses=4,

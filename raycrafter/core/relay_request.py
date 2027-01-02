@@ -112,6 +112,8 @@ class RelayRequest(SearchLimits):
     designs, as_built, as_built_builds, adjustments, suppliers, preferred_supplier,
     preference_margin_percent, smallest_diameter_mm, largest_diameter_mm, any_coating, leave_out
         As in ``ScanLensRequest``.
+    flat_field : bool
+        As in ``ScanLensRequest``: at the sample behind the objective.
     """
 
     back_aperture_mm: float | None = None
@@ -120,6 +122,7 @@ class RelayRequest(SearchLimits):
     objective_angle_deg: float | None = None
     next_mirror: str | None = None
     build_limits: BuildLimits = field(default=SCANNER_LIMITS, kw_only=True)
+    flat_field: bool = field(default=False, kw_only=True)
     scanner: str | None = DEFAULT_SCANNER
     mirror_width_mm: float | None = None
     field_deg: float | None = None
@@ -445,6 +448,7 @@ def light_of(request: RelayRequest) -> Light:
         request.wavelengths_nm,
         request.colours_together,
         own_focus=request.one_at_a_time,
+        flat_field=request.flat_field,
         fill_factor=fill_factor(
             request.beam_diameter_mm, request.beam_profile, request.lit_diameter_mm
         ),

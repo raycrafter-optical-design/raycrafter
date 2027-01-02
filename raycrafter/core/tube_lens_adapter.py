@@ -18,6 +18,7 @@ from raycrafter.core.search_forms import (
     FOCAL_WITHIN,
     FREE_SPACE,
     TO_LENS_HOW,
+    must_be_flat,
     tube_lens_form,
 )
 from raycrafter.core.search_limits import BEFORE
@@ -66,6 +67,7 @@ def request_of(values: Values) -> TubeLensRequest:
         focal_tolerance_percent=values[FOCAL_WITHIN],
         wavelengths_nm=wavelengths_of(values),
         colours_together=values["together"],
+        flat_field=must_be_flat(values),
         pupil_distance_mm=nearest_mm,
         farthest_pupil_distance_mm=farthest_mm,
         longest_mm=values["longest"],

@@ -185,7 +185,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.mounting_loss` `mounting_loss_waves`: what decentred and tilted lenses add at full field, to third order (from
     paraxial rays, for millions of combinations); part of the merit (`ScanTask.mounting_loss_weight`), so the search is
     for quality as built.
-  - `c.scan_lens_measures`: `refocus_evenly`, `measure_scan`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
+  - `c.scan_lens_measures`: `refocus_evenly`, `measure_as_asked`, `scan_measures` -> `ScanMeasures` (RaCr's own analyses).
   - WAVELENGTHS ONE AT A TIME (#636), `ScanLensRequest.one_at_a_time`, as in the relay search (below): the combinations are searched twice
     (own focus, one focus), the shortlists taken in turn (`c.search_finish` `in_turn`, `strehl_together`, `TOGETHER_BUILT/LISTED`: shared with
     the relay), `put_scan_lens_on_bench` opens the middle wavelength in its own focus. The form has no "together" box; an older saved search may.
@@ -248,7 +248,7 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   - `c.relay_lists`: `searched_relays` (lists at each of `focal_grid`, `MIRROR_SHIFTS`, then polish, swaps, a third tube lens
     grown), `found_apart` (the best scan lens and the best tube lens chosen alone, put together).
   - WAVELENGTHS ONE AT A TIME (#636), `RelayRequest.one_at_a_time` (more than one, not `colours_together`): `Light.own_focus` sets the focus for each in the fast
-    trace; `focus_each_wavelength` does so for `DesignMeasures.strehl` (`strehl_in_one_focus`: as before). `c.wavelength_uses`: `judged_wavelengths` (a range of three -> its ends and the
+    trace; `judge_in_focus` does so for `DesignMeasures.strehl` (`strehl_in_one_focus`: as before). `c.wavelength_uses`: `judged_wavelengths` (a range of three -> its ends and the
     multiples of 40 nm), `uses_of` (each alone, every two, all). Each build is scored for all uses from the same rays: `BuildModel.strehl_in_groups`, `Builds.in_use`, `AsBuilt.in_one_focus`.
     `searched_relays(each_focused=True)` makes the lists once and refines them for both kinds; `TOGETHER_BUILT` / `TOGETHER_LISTED` relays best in one focus are built / listed too. The bench
     opened has the middle wavelength and its focus; the fixed beams beside it all of them in one. `c.report_in_use` `report_in_use(report, use)`: the report ranked anew for a use, no search (`ReportedDesign.uses`, `use_warning`). Test `test_wavelength_uses`.

@@ -213,6 +213,13 @@ class DesignMeasures:
     strehl_in_one_focus : list of float
         ``strehl`` with one focus for all wavelengths, where that is with a focus for each (#636);
         else empty.
+    strehl_on_flat_plane : list of float
+        With one flat image plane for the whole field, where ``strehl`` is with a focus for each
+        place in it (``Light.flat_field``, #646); else empty.
+    bow_mm : float or None
+        How far the best foci of the places in the field lie from each other along the axis, at the
+        middle wavelength: the field curvature, whether or not it counts as blur. None where it was
+        not worked out.
     """
 
     focal_length_mm: float
@@ -232,6 +239,16 @@ class DesignMeasures:
     warnings: list[str] = field(default_factory=list)
     as_built: AsBuilt | None = None
     strehl_in_one_focus: list[float] = field(default_factory=list)
+    strehl_on_flat_plane: list[float] = field(default_factory=list)
+    bow_mm: float | None = None
+
+    @property
+    def in_which_focus(self) -> str:
+        """Where ``strehl`` was worked out, in words."""
+        if self.strehl_on_flat_plane:
+            on_flat = min(self.strehl_on_flat_plane)
+            return f"each in its own focus (on one flat plane the worst is {on_flat:.2f})"
+        return "on one flat plane"
 
     def to_plain(self) -> dict:
         """As plain data, for JSON (NaN becomes None)."""
@@ -282,6 +299,8 @@ def set_light(model: OpticalModel, light: Light, pupil_distance_mm: float) -> No
     is_even = light.fill_factor is None
     model.set_beam_profile(BeamProfile.UNIFORM if is_even else BeamProfile.GAUSSIAN)
     model.set_gaussian_fill_factor(1.0 if light.fill_factor is None else light.fill_factor)
+    if not light.flat_field:  # its simulated builds are judged so too
+        model.set_ignore_field_curvature(True)
 
 
 def _last_glass_z(state: OpticalState) -> float:
@@ -471,9 +490,10 @@ def measure(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMe
     )
 
 
-def each_in_focus(state: OpticalState, wavelength_count: int) -> tuple[np.ndarray, np.ndarray]:
+def each_in_focus(state: OpticalState, light: Light) -> tuple[np.ndarray, np.ndarray]:
     """The Strehl ratios and the wavefront errors [wavelength, place in the field] of a design whose
-    fields are those of ``set_light``, with the focus set for each wavelength by itself.
+    fields are those of ``set_light``, with the focus set for each wavelength by itself
+    (``Light.own_focus``), for each place by itself (not ``Light.flat_field``), or for both.
 
     Raises
     ------
@@ -481,25 +501,64 @@ def each_in_focus(state: OpticalState, wavelength_count: int) -> tuple[np.ndarra
         If no light of a field gets through.
     """
     lights = list(state.fields)
-    places = np.arange(len(lights)).reshape(-1, wavelength_count)  # as ``set_light`` orders them
-    grid = FieldGrid(lights, [], [], 0.0, 0)
-    model = imaging_model(state, grid, [], [], MANY_RAYS)
-    strehl, waves, _travel = model.strehl_in_groups(places.T)
-    return strehl, waves
+    places = np.arange(len(lights)).reshape(-1, len(light.wavelengths_nm))  # as in ``set_light``
+    if light.flat_field:
+        groups = places.T if light.own_focus else places.reshape(1, -1)
+    else:
+        groups = places.reshape(-1, 1) if light.own_focus else places
+    model = imaging_model(state, FieldGrid(lights, [], [], 0.0, 0), [], [], MANY_RAYS)
+    found = model.strehl_in_groups(groups)
+    strehl, waves = np.zeros(places.size), np.zeros(places.size)
+    strehl[groups], waves[groups] = found[0], found[1]
+    return strehl.reshape(places.shape).T, waves.reshape(places.shape).T
 
 
-def focus_each_wavelength(
-    measures: DesignMeasures, state: OpticalState, wavelength_count: int
-) -> None:
-    """Make the Strehl ratio and the wavefront error of ``measure`` those with the focus set for each
-    wavelength by itself."""
+def bow_mm(state: OpticalState, light: Light) -> float | None:
+    """How far the best foci of the places in the field lie from each other along the axis, at the
+    middle wavelength; None if no light of one gets through. By the smallest RMS wavefront error,
+    which has one place even where astigmatism gives the Strehl ratio two (``core.own_focus``)."""
+    lights = list(state.fields)[light.reference :: len(light.wavelengths_nm)]
     try:
-        strehl, waves = each_in_focus(state, wavelength_count)
+        model = imaging_model(state, FieldGrid(lights, [], [], 0.0, 0), [], [], MANY_RAYS)
+        travel_mm = model.strehl_in_groups(np.arange(len(lights)).reshape(-1, 1))[2]
+    except ValueError:
+        return None
+    return float(np.ptp(travel_mm)) if np.isfinite(travel_mm).all() else None
+
+
+def judge_in_focus(measures: DesignMeasures, state: OpticalState, light: Light) -> None:
+    """Make the Strehl ratio and the wavefront error of ``measure`` those with the focus set for each
+    wavelength, each place in the field, or both by themselves, as ``light`` says; nothing where it
+    asks for one focus for all."""
+    measures.bow_mm = bow_mm(state, light)
+    if light.flat_field and not light.own_focus:
+        return
+    try:
+        strehl, waves = each_in_focus(state, light)
+        for_all_colours = (
+            each_in_focus(state, replace(light, own_focus=False))[0]
+            if light.own_focus and not light.flat_field
+            else None
+        )
     except ValueError:  # no light of a field gets through: what was measured stands
         return
-    measures.strehl_in_one_focus = measures.strehl
+    if not light.flat_field:
+        measures.strehl_on_flat_plane = measures.strehl
+    if for_all_colours is not None:
+        measures.strehl_in_one_focus = [float(each) for each in for_all_colours.min(axis=0)]
+    elif light.own_focus:
+        measures.strehl_in_one_focus = measures.strehl
     measures.strehl = [float(each) for each in strehl.min(axis=0)]
     measures.rms_wavefront_waves = [float(each) for each in waves.max(axis=0)]
+
+
+def measure_as_asked(state: OpticalState, light: Light, catalog: LensCatalog) -> DesignMeasures:
+    """``measure``, with the focus set for each wavelength by itself where one is used at a time
+    (``Light.own_focus``), and for each place in the field where the focal plane may be curved
+    (not ``Light.flat_field``)."""
+    measures = measure(state, light, catalog)
+    judge_in_focus(measures, state, light)
+    return measures
 
 
 class Stopped(Exception):

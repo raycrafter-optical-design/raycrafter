@@ -76,7 +76,7 @@ class ScanDesign(FoundDesign):
         even = "even" if scan.evenness >= EVEN_FROM else "UNEVEN"
         text = (
             f"The field is {even}: Strehl ratio {strehl[0]:.2f} on the axis, {strehl[1]:.2f} at "
-            f"half and {strehl[-1]:.2f} at full scan, on one flat plane"
+            f"half and {strehl[-1]:.2f} at full scan, {self.measures.in_which_focus}"
         )
         if scan.edge_brightness is not None:
             text += f", with {100.0 * scan.edge_brightness:.0f} % of the axis's light at full scan"

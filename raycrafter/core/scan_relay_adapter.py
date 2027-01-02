@@ -56,7 +56,7 @@ from raycrafter.core.search_adapter import (
     suppliers_of,
 )
 from raycrafter.core.search_form import SearchForm, Values
-from raycrafter.core.search_forms import PULSE, fill_words, profile_of
+from raycrafter.core.search_forms import PULSE, fill_words, must_be_flat, profile_of
 from raycrafter.core.search_objective import ANGLE, FIELD, objective_focal_mm
 from raycrafter.core.search_report import (
     BOUGHT,
@@ -183,6 +183,7 @@ def request_of(values: Values) -> RelayRequest:
         back_aperture_mm=light_goes_onto_mm(values),
         next_mirror=values["next_mirror"] if onto_mirror(values) else None,
         objective_focal_mm=objective_focal_mm(values) if by_objective(values) else None,
+        flat_field=must_be_flat(values),
         scanner=values["scanner"] or None,
         mirror_width_mm=mirror_width_of(values),
         field_deg=angle_at_mirror_deg(values),

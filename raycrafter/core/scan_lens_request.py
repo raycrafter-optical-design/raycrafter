@@ -100,6 +100,8 @@ class ScanLensRequest(TubeLensRequest):
         How far the spot may be from that, in per cent of its height, by the chief ray. The error
         is the same in every image: 3 % at the edge of 512 pixels is 8 pixels, which the
         correction can take out.
+    flat_field : bool
+        As in ``TubeLensRequest``, but False to start with.
     """
 
     beam_diameter_mm: float = 4.0
@@ -117,6 +119,7 @@ class ScanLensRequest(TubeLensRequest):
     telecentric_limit_deg: float = 1.0
     scan_law: str = F_THETA
     scan_error_limit_percent: float = 3.0
+    flat_field: bool = field(default=False, kw_only=True)
 
     @property
     def one_at_a_time(self) -> bool:

@@ -188,7 +188,7 @@ class ScanTask(SearchTask):
         errors and what errors of mounting add, plus what the focal length, the angle at the
         image and the error of the scan add."""
         traced = fast_trace.trace(self.lenses, combination, gaps_mm, pupil_distance_mm, self.light)
-        even_focus(traced, self.light.own_focus)
+        even_focus(traced, self.light.own_focus, self.light.flat_field)
         merit = self.with_mounting_loss(
             even_merit(traced.rms_waves), combination, gaps_mm, pupil_distance_mm
         )
@@ -214,10 +214,11 @@ def even_merit(rms_waves: np.ndarray) -> np.ndarray:
     return (rms_waves**EVENNESS_POWER).mean(axis=(1, 2)) ** (1.0 / EVENNESS_POWER)
 
 
-def even_focus(traced: Traced, own_focus: bool = False) -> None:
+def even_focus(traced: Traced, own_focus: bool = False, flat_field: bool = True) -> None:
     """Move the common image plane of each combination, in place, to where the worst field and
     wavelength is best: ``fast_trace`` puts it where the mean square error is least. ``own_focus``:
-    each wavelength has a plane of its own (``Light.own_focus``)."""
+    each wavelength has a plane of its own (``Light.own_focus``); without ``flat_field`` each field
+    has (``Light.flat_field``)."""
     if not len(traced.focus_mm):
         return
     usable = np.where(traced.rms_waves.max(axis=(1, 2)) < fast_trace.NO_RESULT)[0]
@@ -225,12 +226,26 @@ def even_focus(traced: Traced, own_focus: bool = False) -> None:
     if not count:
         return
     fields, wavelengths = traced.rms_waves.shape[1:]
+    fields_apart = 1 if flat_field else fields
+    wavelengths_apart = wavelengths if own_focus else 1
+    planes = fields_apart * wavelengths_apart
+    # A row for each image plane, of the points that are judged on it: by combination, and then by
+    # the fields and the wavelengths that have planes of their own
+    by_shares = (
+        count,
+        fields_apart,
+        fields // fields_apart,
+        wavelengths_apart,
+        wavelengths // wavelengths_apart,
+    )
 
     def by_plane(values: np.ndarray) -> np.ndarray:
-        """A row for each image plane, of the points that are judged on it."""
-        if own_focus:
-            return np.swapaxes(values, 1, 2).reshape(count * wavelengths, fields)
-        return values.reshape(count, -1)
+        return np.swapaxes(values.reshape(by_shares), 2, 3).reshape(count * planes, -1)
+
+    def by_point(values: np.ndarray) -> np.ndarray:
+        """Back from ``by_plane``."""
+        swapped = (by_shares[0], by_shares[1], by_shares[3], by_shares[2], by_shares[4])
+        return np.swapaxes(values.reshape(swapped), 2, 3).reshape(count, fields, wavelengths)
 
     square = by_plane(traced.focus_square[usable])
     linear = by_plane(traced.focus_linear[usable])
@@ -251,14 +266,9 @@ def even_focus(traced: Traced, own_focus: bool = False) -> None:
         chosen = shift[np.arange(len(shift)), best]
         low, high = chosen - step, chosen + step
     squared = at_mean + 2.0 * linear * chosen[:, None] + square * chosen[:, None] ** 2
-    rms = np.sqrt(np.maximum(squared, 0.0))
-    if own_focus:
-        moved = chosen.reshape(count, 1, wavelengths)
-        rms = np.swapaxes(rms.reshape(count, wavelengths, fields), 1, 2)
-    else:
-        moved = chosen[:, None, None]
-    traced.rms_waves[usable] = rms.reshape(count, fields, wavelengths)
-    traced.focus_mm[usable] += moved[:, 0, wavelengths // 2 if own_focus else 0]
+    moved = by_point(np.repeat(chosen[:, None], square.shape[1], axis=1))
+    traced.rms_waves[usable] = by_point(np.sqrt(np.maximum(squared, 0.0)))
+    traced.focus_mm[usable] += moved[:, 0, wavelengths // 2]
     traced.focus_linear[usable] += traced.focus_square[usable] * moved
     # The middle of a beam lands elsewhere on another plane, by its slope there
     slope = traced.slope[usable]

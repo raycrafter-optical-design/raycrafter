@@ -38,6 +38,7 @@ from raycrafter.core.search_form import (
 from raycrafter.core.search_forms import (
     BACK_APERTURE,
     BEAM_DIAMETER,
+    FOCAL_PLANE,
     LARGEST_SCAN_DEG,
     LASER_NM,
     MIRROR_RELAY,
@@ -46,6 +47,9 @@ from raycrafter.core.search_forms import (
     coating_row,
     colours_row,
     colours_words,
+    flat_words,
+    focal_plane_row,
+    focal_plane_words,
     in_words,
     lens_number_words,
     maker_words,
@@ -228,6 +232,7 @@ def asked_in_words(values: Values) -> str:
         f"\u00b1{angle_at_mirror_deg(values):.3g}\u00b0 "
         f"onto {light_goes_onto_mm(values):g} mm"
         f"{f' on the next mirror ({enlarged_words(values)})' if onto_mirror(values) else ''}, {in_words(values)}"
+        f"{flat_words(values)}"
     )
 
 
@@ -291,6 +296,7 @@ def scan_and_tube_form(
         return {
             **shared_hints(values),
             **goal,
+            FOCAL_PLANE: focal_plane_words(values),
             RELAY_ROOM: (
                 "from the last glass: for the next mirror and its mount"
                 if onto_mirror(values)
@@ -350,6 +356,7 @@ def scan_and_tube_form(
             *_angle_rows(to_mirror),
             _goal_row(to_mirror),
             colours_row(LASER_NM),
+            focal_plane_row(),
             Row(
                 "lenses",
                 "Lenses, at most",
