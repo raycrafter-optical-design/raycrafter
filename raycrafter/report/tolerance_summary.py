@@ -129,7 +129,7 @@ def headline(result: ToleranceResult, advice: ToleranceAdvice) -> tuple[str, str
         # there was a choice does not say
         mount = settings.get("mount")
         assumed.append(f"{held} ({MOUNT_PRESETS[mount].name})" if mount in MOUNT_PRESETS else held)
-        if settings.get("assemblies"):
+        if any(not each.get("is_one_part") for each in settings.get("assemblies", [])):
             assumed.append("each assembly moved as one body")
     coarse_deg = settings.get("mirror_coarse_tilt_deg", 0.0)  # missing from an older report
     fine_deg = settings.get("mirror_fine_tilt_deg", 0.0)

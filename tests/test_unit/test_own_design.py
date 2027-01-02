@@ -446,4 +446,4 @@ def test_a_bought_expander_that_is_not_made_for_a_new_benchs_wavelength_is_judge
     values = {**values_of(EXPANDER), FREE_SPACE: False, PULSE: False}
     values |= {"in_mm": 2.0, "out_mm": 10.0, "from_nm": 780.0, "to_nm": 780.0}
     design = judge(EXPANDER, values, bench.state(), None, False).design
-    assert design.lens_count == 2
+    assert design.lens_count == 1  # one part (#639)

@@ -205,9 +205,11 @@ def element_problem(state: OpticalState, element: AnyElement) -> str | None:
 
     name = element.name
     if element.assembly_id in state.instruments and element.assembly_id != owner(state):
-        if kind_of(state.instruments[element.assembly_id].kind).single_part:
+        kind = kind_of(state.instruments[element.assembly_id].kind)
+        if not kind.single_part:
+            return f"{name} is part of an instrument, which is met only once: detach it first"
+        if not kind.is_sealed:
             return f"{name} is in a part that light can go through only once"
-        return f"{name} is part of an instrument, which is met only once: detach it first"
     if isinstance(element, PlacedCubeSection):
         return f"{name} is part of a cage cube, which is met only once"
     if isinstance(element, PlacedLens):
@@ -225,6 +227,14 @@ def element_problem(state: OpticalState, element: AnyElement) -> str | None:
         if element.is_normal_incidence:
             return f"{name} would itself send the light back (incidence 0)"
     return None
+
+
+def starts_inside_a_part(state: OpticalState, index: int) -> bool:
+    """True if this element is inside a part in one housing (``sealed_parts``), behind its first
+    element: light goes back through all of such a part or none of it."""
+    from raycrafter.core.sealed_parts import starts_inside  # as in ``element_problem``
+
+    return starts_inside(state, index)
 
 
 def mirror_problem(mirror: AnyElement) -> str | None:
@@ -338,6 +348,8 @@ def difference(state: OpticalState) -> str | None:
             return problem
         if index > places.first and parts_light(state.elements[index]):
             return parting_reason(state.elements[index])
+    if starts_inside_a_part(state, places.first):
+        return f"the light would go back through only a piece of a part ({state.elements[places.first].name})"
     trial = replace(state, elements=list(state.elements))
     trial.elements[places.mirror] = copy.copy(state.elements[places.mirror])
     renew(trial)
@@ -377,7 +389,7 @@ def default_first_element(state: OpticalState, mirror_index: int) -> int:
             return index
         if turns_light(element):  # on both passes: a fold
             break
-        if isinstance(element, PlacedLens):
+        if isinstance(element, PlacedLens) and not starts_inside_a_part(state, index):
             first = index
     if first is None:
         raise ValueError(
@@ -417,7 +429,8 @@ def how_far_back(state: OpticalState, mirror_index: int) -> tuple[list[int], str
     for index in range(mirror_index - 1, -1, -1):
         if problem := element_problem(state, state.elements[index]):
             return reachable, problem
-        reachable.append(index)
+        if not starts_inside_a_part(state, index):
+            reachable.append(index)
         if parts_light(state.elements[index]):
             return reachable, parting_reason(state.elements[index])
     return reachable, None
@@ -466,6 +479,11 @@ def send_light_back(
     for element in state.elements[first_index:mirror_index]:
         if problem := element_problem(state, element):
             raise ValueError(f"The light cannot be sent back that far: {problem}")
+    if starts_inside_a_part(state, first_index):
+        raise ValueError(
+            f"{state.elements[first_index].name} is only a piece of a part, and the light goes back "
+            "through all of a part: choose the part's first element"
+        )
     for element in state.elements[first_index + 1 : mirror_index]:
         if parts_light(element):
             raise ValueError(f"The light cannot be sent back that far: {parting_reason(element)}")

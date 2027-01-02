@@ -2,7 +2,7 @@
 
 ## Scope
 `c.__init__` (exports OM) `c.state` `c.state_elements` `c.state_fields` `c.model` `c.model_guards` `c.model_analyses` `c.model_files` `c.placement` `c.apertures` `c.fold_mirrors` `c.mirror_outline` `c.scanner_parts` `c.scan_fold_plane` `c.obstructions` `c.windows` `c.beam_splitter_cube` `c.polarisation_plates` `c.polarisation_parts` `c.arm_clashes` `c.lens_coating` `c.correction_collar` `c.media` `c.immersion` `c.detector` `c.detector_parts` `c.image_surface` `c.image_optiland`
-`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.beam_expander_parts` `c.part_focus` `c.tunable_lens` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
+`c.stop` `c.back_aperture` `c.key_planes` `c.evaluation_plane` `c.moving` `c.gaps` `c.assemblies` `c.plossl` `c.instruments` `c.instrument_kinds` `c.opening_view` `c.relay_4f` `c.beam_expander_parts` `c.part_focus` `c.tunable_lens` `c.sealed_parts` `c.newtonian` `c.refractor` `c.sct` `c.hubble` `c.parabolic_scan_engine` `c.diesel2p` `c.twinkle` `c.eyepieces` `c.telescope_fields` `c.replacement` `c.gap_optimisation` `c.design_request` `c.design_form` `c.design_check` `c.design_fingerprint` `c.build_fingerprint` `c.saved_searches` `c.past_search_words` `c.gap_descent` `c.gap_trials` `c.first_order_gaps` `c.gap_search` `c.lens_swap_request` `c.lens_swap_first_order` `c.lens_swap_sieve` `c.lens_swap_sifting` `c.lens_swap_limits` `c.lens_swap` `c.lens_swap_bench` `c.lens_swap_result` `c.focusing` `c.focal_links` `c.history` `c.examples`
 `c.named_designs` `c.labels` `c.tolerance_set` `c.tolerances` `c.mount_presets` `c.phantom_settings` `c.emitter_points` `c.emitter_view` `c.stated_aperture`.
 Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test_gap_locks` `test_source_plane` `test_assemblies`
 `test_plossl` `test_lens_replacement` `test_gap_optimisation` `test_gap_search` `test_lens_swap` `test_lens_swap_benches` `test_lens_swap_limits` `test_gap_descent` `test_first_order_gaps` `test_design_fingerprint` `test_saved_searches` `test_past_searches` `test_design_form` `test_undo` `test_unsaved_changes`
@@ -377,6 +377,11 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   `g.focal_length_box`), and Inputs…. Made as a user part with its recipe (`user_parts.part_from_recipe`, OM / Bench / MCP
   `make_tunable_lens_part`; `new_part_inputs`: starts at the power nearest none). Taken to lie flat (axis vertical; Rob). Not modelled: membrane
   thickness, absorption. Tests `test_tunable_lens`, `test_tunable_lens_gui`.
+- `c.sealed_parts` (#639): the kinds above are `InstrumentKind.is_sealed`, lenses in one housing: **one part wherever parts are named, counted,
+  mounted or set**. `parts`, `part_number`, `part_name`, `is_gap_fixed` (no gap inside is ever set, but `focus_gap_input`'s, the
+  expander's focus; `with_focus_as_set` then brings the inputs in step). So: errors as one body only (catalog.md, `c.assembly_errors`), met twice
+  whole (return_pass.md), one `PlacedPart` in the searches. Gap and lens numbers in results count parts: never index `elements` with them.
+  A cage cube is `single_part` but not sealed. Test `test_sealed_parts`.
 - `c.parabolic_scan_engine`: `KIND` "parabolic_scan_engine", the PSE of Holdsworth et al. 2011 (plain mirrors, 25
   scan points), the second scanner to -y, then an ideal f 100 mm lens 1 f behind it, 70 mm across (2 in. clips the
   corners), image at its focus. One input `scan_deg` (optical, each way; to 12, where the OAPs' rims begin to cut).
@@ -632,6 +637,7 @@ Tests: unit `test_bench_editing` `test_hubble` `test_diesel2p` `test_gaps` `test
   cage cubes, where they stand; `mirror_mm`, `onward_mm`: how far scanner, stop or objective stood in front, back aperture or next mirror
   behind; None where the bench does not say, then the form's distance with a note; beams that start on the first lens say nothing);
   `in_light`: with a search's light. Refused (ValueError for the user): return pass, no lens, ideal lens, curved or scan mirror between lenses.
+  A sealed part is one of `OwnLenses.parts` (`groups`: its lenses) and stays an instrument on the judged bench, so its Focus or Power is there (#639).
   Windows are parts but no lenses (`has_power`): the gap that is set and the count of two lenses ignore them. A flat mirror behind is a fold, not
   the objective; only a mirror relay with no scan mirror behind takes it as the next mirror (`next_mirror_mm`). Light that leaves parallel has no
   focus (`focusing.comes_to_a_focus`; `focus_z` alone gives a plane for it).

@@ -37,6 +37,7 @@ from functools import partial
 
 import numpy as np
 
+from raycrafter.core.assembly_errors import body_index
 from raycrafter.core.build_model import BuildModel, Coordinate, expander_model, imaging_model
 from raycrafter.core.collimation import compute_collimation
 from raycrafter.core.design_summary import compute_design_summary
@@ -45,6 +46,13 @@ from raycrafter.core.expander_measures import strehl_of_build as strehl_of_expan
 from raycrafter.core.gaps import touching_gap_mm
 from raycrafter.core.perturbation import ElementErrors
 from raycrafter.core.quick_builds import errors_of, strehl_of_build
+from raycrafter.core.sealed_parts import (
+    is_gap_inside,
+    part_name,
+    part_number,
+    sealed_indices,
+    starts_inside,
+)
 from raycrafter.core.searched_design import Stopped, _plain
 from raycrafter.core.state import AnyField, OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_terms import error_terms
@@ -215,6 +223,7 @@ class _Choice:
     columns: list[int]  # of the model's coordinates
     lowest_mm: float
     highest_mm: float
+    element_index: int  # of the (first) element, or the one in front of the gap
 
 
 @dataclass
@@ -328,13 +337,22 @@ def _error_of_gain(before: np.ndarray, after: np.ndarray) -> float:
 
 
 def _lens(state: OpticalState, index: int) -> str:
-    element = state.elements[index]
-    kind = "mirror" if isinstance(element, PlacedMirror) else "lens"
-    return f"{kind} {index + 1} ({element.name})"
+    """A part in words, counted from 1; the lenses in one housing (``sealed_parts``) are one."""
+    kind = "mirror" if isinstance(state.elements[index], PlacedMirror) else "lens"
+    return f"{kind} {part_number(state, index)} ({part_name(state, index)})"
 
 
-def _gap_words(index: int) -> str:
-    return f"the {ORDINALS[index]} gap (between lens {index + 1} and lens {index + 2})"
+def _gap_words(state: OpticalState, index: int) -> str:
+    if is_gap_inside(state, index):
+        return f"the focus of the {part_name(state, index)}"
+    number = part_number(state, index)
+    return f"the {ORDINALS[number - 1]} gap (between lens {number} and lens {number + 1})"
+
+
+def _body(state: OpticalState, index: int) -> int:
+    """Whose errors move a part: the element's, or those of its housing as one body."""
+    members = sealed_indices(state, index)
+    return index if members is None else body_index(members[0])
 
 
 def _real_count(state: OpticalState) -> int:
@@ -349,32 +367,37 @@ def _choices(state: OpticalState, model: BuildModel, without_gap: int | None) ->
     """All that could be adjusted: each gap but the one that sets the focus, and each lens."""
     choices = []
     for index in range(_real_count(state) - 1):
-        if index == without_gap:
+        if index == without_gap or is_gap_inside(state, index):
             continue
         front, back = state.elements[index], state.elements[index + 1]
         room_mm = back.z - front.back_z - touching_gap_mm(front, back) - MIN_COMPENSATOR_GAP_MM
         choices.append(
             _Choice(
-                _gap_words(index),
+                _gap_words(state, index),
                 GAP,
-                index + 1,
+                part_number(state, index),
                 [model.coordinates.index((index, "gap_mm"))],
                 -min(GAP_SEARCH_SPAN_MM, max(room_mm, 0.0)),
                 GAP_SEARCH_SPAN_MM,
+                index,
             )
         )
     for index in range(_real_count(state)):
+        if starts_inside(state, index):
+            continue  # its part is moved as one
         columns = [
-            model.coordinates.index((index, error)) for error in ("decentre_x_mm", "decentre_y_mm")
+            model.coordinates.index((_body(state, index), error))
+            for error in ("decentre_x_mm", "decentre_y_mm")
         ]
         choices.append(
             _Choice(
                 f"the centring of {_lens(state, index)}",
                 CENTRING,
-                index + 1,
+                part_number(state, index),
                 columns,
                 -CENTRING_SPAN_MM,
                 CENTRING_SPAN_MM,
+                index,
             )
         )
     return choices
@@ -383,8 +406,9 @@ def _choices(state: OpticalState, model: BuildModel, without_gap: int | None) ->
 def _moves(state: OpticalState) -> list[Coordinate]:
     gaps: list[Coordinate] = [(index, "gap_mm") for index in range(_real_count(state) - 1)]
     return gaps + [
-        (index, error)
+        (_body(state, index), error)
         for index in range(_real_count(state))
+        if not starts_inside(state, index)
         for error in ("decentre_x_mm", "decentre_y_mm")
     ]
 
@@ -503,7 +527,7 @@ def _advice(
         before_it, with_it = ladder[number], ladder[number + 1]
         scale_change = 0.0
         if choice.kind == GAP:
-            longer = with_gap_longer(state, choice.number - 1, travels[number])
+            longer = with_gap_longer(state, choice.element_index, travels[number])
             scale_change = 100.0 * abs(scale_of(longer) / scale_of(state) - 1.0)
         needed.append(
             Adjustment(
@@ -523,7 +547,7 @@ def _advice(
         )
     focus_travel_mm = focus_scale * float(np.percentile(np.abs(travel), 90.0))
     focus_precision_mm = _focus_precision(model, left, offsets[:, 0], focus_scale)
-    adjusted = {choice.number for choice in chosen if choice.kind == GAP}
+    adjusted = {choice.element_index for choice in chosen if choice.kind == GAP}
     advice = AdjustmentAdvice(
         advice="",
         focus_what=focus_what,
@@ -536,9 +560,9 @@ def _advice(
         needed=needed,
         tried=tried,
         fixed_gaps=[
-            index + 1
+            part_number(state, index)
             for index in range(_real_count(state) - 1)
-            if index != focus_gap and index + 1 not in adjusted
+            if index != focus_gap and index not in adjusted and not is_gap_inside(state, index)
         ],
         next_gain=max(next_gain, 0.0),
         builds=builds,
@@ -778,7 +802,7 @@ def relay_advice(
         return _advice(
             state,
             model,
-            f"the distance between scan lens and tube lens ({_gap_words(spacing_gap)}), for "
+            f"the distance between scan lens and tube lens ({_gap_words(state, spacing_gap)}), for "
             "parallel light",
             spacing_gap,
             traced,
@@ -820,7 +844,7 @@ def expander_advice(
         return _advice(
             state,
             model,
-            f"{_gap_words(spacing.gap)}, for parallel light",
+            f"{_gap_words(state, spacing.gap)}, for parallel light",
             spacing.gap,
             traced,
             ratio,

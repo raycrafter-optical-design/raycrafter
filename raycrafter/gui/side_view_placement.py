@@ -121,7 +121,7 @@ class SideViewPlacement(_SideViewPart):
             placement.elements,
             requested_front_z,
             max_back_z=self.image_max_z() - MIN_IMAGE_GAP_MM,
-            as_instrument=placement.instrument is not None,
+            instrument=placement.instrument,
         )
         placement.fits = preview.front_z is not None
         placement.note = preview.problem or ("met twice" if preview.met_again else "")

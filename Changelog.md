@@ -13,11 +13,17 @@ Each release also has a release message on
 - **Focus can move the sample**: lock the gap between a cover glass and the image plane, and Focus moves the two together, so the water under the glass keeps its thickness. It used to refuse.
 - **A beam that just fills a lens is drawn whole**: its outermost rays were drawn as stopped where the lens's edge was a few µm inside them. A ray that is stopped has a small cross at its end.
 - **Searches and tolerance analyses use several cores** ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)): on a laptop with four fast cores a relay search took half the time, and a tolerance analysis of two parabolas 9 minutes, not 27. RayCrafter leaves one core free, and uses fewer, or one, where little memory is free. The results are the same. Set `RAYCRAFTER_CORES` to choose the number yourself (1: as before).
+- **Light can be sent back through a custom ETL or a bought beam expander** ([#639](https://github.com/raycrafter-optical-design/raycrafter/issues/639)), through the whole part. Its *Power* or *Focus* then changes for both passes.
+
+**Results that change**
+
+- **Simulated builds of a bought beam expander or a custom ETL** ([#639](https://github.com/raycrafter-optical-design/raycrafter/issues/639)): the part is off its place as one, by what its mount allows. Before, each group of lenses inside it was off on its own, as if you had mounted it, so builds came out too poor.
 
 **Fixes**
 
 - Switching between the named designs of a saved file no longer says "(edited)": nothing had been changed.
 - A saved search could be marked as made with another version when nothing had changed: files that are compiled while RayCrafter runs counted as its code ([#644](https://github.com/raycrafter-optical-design/raycrafter/issues/644)).
+- A bought beam expander added as your own design to a beam expander search is called by its name, not by its two groups, and has its *Focus* on the bench that is judged ([#639](https://github.com/raycrafter-optical-design/raycrafter/issues/639)).
 
 
 ## [0.1.11](https://github.com/raycrafter-optical-design/raycrafter/releases/tag/v0.1.11) (2026-12-31)

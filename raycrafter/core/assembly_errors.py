@@ -12,6 +12,10 @@ of its length: every lens is tilted as much, and moved across the axis by the si
 its distance from that middle. (It also moves along the axis by that distance times one minus the
 cosine: 0.2 um at 50 mm and 10', left out.) It has no Qt code.
 
+A part sold in one housing (``sealed_parts``: a bought beam expander, a custom tunable lens) is always
+off as one body, whatever that setting: its elements are one part, so they have no errors against
+each other (#639). It may also be met twice, by light that a mirror sends back (#588).
+
 An aperture or obstruction inside the assembly stays where it is; the report says so.
 """
 
@@ -23,6 +27,7 @@ from typing import TYPE_CHECKING
 
 from raycrafter.core.assemblies import assembly_indices, assembly_name
 from raycrafter.core.instruments import cage_cube_indices
+from raycrafter.core.sealed_parts import sealed_indices
 from raycrafter.core.state import OpticalState, PlacedLens, is_beam_splitter_cube
 
 if TYPE_CHECKING:
@@ -50,8 +55,9 @@ def first_element(index: int) -> int:
 def bodies(state: OpticalState) -> dict[int, list[int]]:
     """The assemblies that can be off as one body, by key: their elements, in order. One with a
     mirror or a beam splitter cube is left out (its errors would steer the light), and so are cage
-    cubes, single lenses and any design whose light is sent back through its lenses (#588)."""
-    found: dict[int, list[int]] = {}
+    cubes, single lenses and, in a design whose light is sent back through its lenses (#588), all but the
+    sealed parts."""
+    found = sealed_bodies(state)
     if state.return_passes:
         return found
     for index, element in enumerate(state.elements):
@@ -62,11 +68,24 @@ def bodies(state: OpticalState) -> dict[int, list[int]]:
         lenses = [each for each in parts if isinstance(each, PlacedLens)]
         if (
             members[0] == index
+            and body_index(index) not in found
             and sum(each.window is None for each in lenses) > 1
             and len(lenses) == sum(not _is_only_an_opening(each) for each in parts)
             and not any(map(is_beam_splitter_cube, lenses))
             and cage_cube_indices(state, index) is None
         ):
+            found[body_index(index)] = members
+    return found
+
+
+def sealed_bodies(state: OpticalState) -> dict[int, list[int]]:
+    """Of ``bodies``, the parts in one housing."""
+    found: dict[int, list[int]] = {}
+    if not state.instruments:
+        return found
+    for index in range(len(state.elements)):
+        members = sealed_indices(state, index)
+        if members is not None and members[0] == index:
             found[body_index(index)] = members
     return found
 
@@ -78,8 +97,9 @@ def _is_only_an_opening(element: object) -> bool:
 
 
 def bodies_toleranced(state: OpticalState) -> dict[int, list[int]]:
-    """``bodies``, if the design's tolerance set moves them as one; else none."""
-    return bodies(state) if state.tolerances.assemblies_as_one else {}
+    """The bodies that the analysis moves: all of them if the design's tolerance set says so, else the
+    sealed parts alone."""
+    return bodies(state) if state.tolerances.assemblies_as_one else sealed_bodies(state)
 
 
 def body_name(state: OpticalState, index: int) -> str:

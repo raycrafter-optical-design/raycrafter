@@ -122,9 +122,10 @@ A new OM method that can change elements must be guarded and added to `_HANDLERS
 
 ## What may be met twice
 Glass lenses, cylinders, windows and tilted plates, wave plates and polarisers, beam splitter cubes, ideal lenses, black boxes, flat folds, apertures,
-obstructions, the stop (the way back has an ordinary aperture of its size).
+obstructions, the stop (the way back has an ordinary aperture of its size), sealed parts (`c.sealed_parts`, bench.md: a bought
+beam expander, a custom ETL), all of one or none: `first_index` inside one is refused and not offered.
 Refused, with the reason: a scanner, a curved mirror, another mirror at incidence 0, a datasheet objective or a
-lens with given aberrations (one way only), cage cubes, live instruments, a curved or scanning return
+lens with given aberrations (one way only), cage cubes, other live instruments, a curved or scanning return
 mirror, a second return pass.
 
 ## Rules and pitfalls

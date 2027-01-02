@@ -206,6 +206,8 @@ gui `test_lens_browser` `test_custom_parts` `test_oap_catalogue` (the drawer lis
   Swapping a lens has the same options with places of its own: `c.lens_swap_limits` (bench.md).
 - `c.assembly_errors` (#611): an assembly off as one body in the tolerance analysis (`ToleranceSet.assemblies_as_one`, off by default): `bodies` by
   a key below 0 (`body_index`), `spread` (called by `perturbed`) gives its decentre and tilt to its lenses; those are then held to `CUSTOM_MACHINED` in `lens_tolerances`.
+  A sealed part (`c.sealed_parts`, bench.md, #639) is a body whatever that setting, also on a return pass (`sealed_bodies`), and its elements have no errors
+  of their own (`SEALED_BASIS`); set for any of them, decentre and tilt are the whole part's, what is inside is refused.
 - `c.lens_swap_builds` (#626): `builds_of_designs` of the lenses a swap lists (`LensSwapRequest.builds`, 40; the bench's own tolerances); near the
   diffraction limit (`NEAR_THE_LIMIT`) `_LensSwap._by_builds` puts them in order by the middle one (`LensAlternative.builds`, `LensSwapResult.is_by_builds`).
 - ANY COATING (#593) allows two to three times the lenses, so pairs are ranked by their sums and `lens_search.TRACED_PAIRS` traced

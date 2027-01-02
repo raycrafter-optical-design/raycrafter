@@ -39,6 +39,7 @@ from raycrafter.core.mount_presets import (
 )
 from raycrafter.core.perturbation import SOURCE_INDEX, glass_count, is_known_only_as_a_whole
 from raycrafter.core.return_pass import layout, part_index
+from raycrafter.core.sealed_parts import part_name, sealed_indices
 from raycrafter.core.state import (
     BeamField,
     OpticalState,
@@ -313,6 +314,7 @@ def _whole_basis(lens: PlacedLens) -> str:
     return BLACK_BOX_BASIS if lens.is_black_box else BOUGHT_OBJECTIVE_BASIS
 
 
+SEALED_BASIS = "inside a part in one housing, taken as well made: the part is off its place as one"
 INSIDE_BASIS = "inside an assembly moved as one body: as machined holders, against each other"
 BODY_BASIS = "an assembly has a decentre and a tilt as one body; the rest is in its lenses"
 
@@ -392,6 +394,10 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
         if name == "turn_deg" and not is_shaped(lens):
             own_value = None  # a round lens turned is the same lens
         values[name], basis[name] = defaults[name] if own_value is None else (own_value, OWN_BASIS)
+    if (members := sealed_indices(state, element_index)) is not None:
+        for name in TOLERANCE_NAMES:
+            if name != "gap_mm" or element_index != members[-1]:
+                values[name], basis[name] = 0.0, SEALED_BASIS
     if element_index == len(state.elements) - 1:
         values["gap_mm"], basis["gap_mm"] = 0.0, IMAGE_GAP_BASIS
     places = layout(state)
@@ -404,7 +410,9 @@ def lens_tolerances(state: OpticalState, element_index: int) -> LensTolerances:
 
 def body_tolerances(state: OpticalState, body: int) -> LensTolerances:
     """The tolerances of an assembly moved as one body (its key): the mount's decentre and tilt; no
-    others. One with an objective in it is off centre as an objective is."""
+    others. One with an objective in it is off centre as an objective is. A part in one housing
+    (``sealed_parts``) has its own decentre and tilt where set (``set_element_tolerances``), and the gap
+    behind it."""
     tolerances = state.tolerances
     values = {name: 0.0 for name in TOLERANCE_NAMES}
     basis = {name: BODY_BASIS for name in TOLERANCE_NAMES}
@@ -415,6 +423,18 @@ def body_tolerances(state: OpticalState, body: int) -> LensTolerances:
         values["decentre_mm"] = tolerances.objective_decentre_mm
         is_default = tolerances.objective_decentre_mm == DEFAULT_OBJECTIVE_DECENTRE_MM
         basis["decentre_mm"] = OBJECTIVE_BASIS if is_default else MOUNTING_BASIS
+    if (indices := assembly_errors.sealed_bodies(state).get(body)) is not None:
+        for name in ("decentre_mm", "tilt_deg"):
+            given = [
+                getattr(own, name)
+                for each in members
+                if (own := tolerances.element_tolerances.get(each.element_id)) is not None
+                and getattr(own, name) is not None
+            ]
+            if given:  # an older file may have one for each element
+                values[name], basis[name] = max(given), OWN_BASIS
+        behind = lens_tolerances(state, indices[-1])
+        values["gap_mm"], basis["gap_mm"] = behind.gap_mm, behind.basis["gap_mm"]
     return LensTolerances(**values, basis=basis)
 
 
@@ -713,6 +733,9 @@ def set_element_tolerances(
             _set_own(state, element.element_id, reset, values)
             return
     lens = _lens(state, element_index)
+    if (members := sealed_indices(state, element_index)) is not None:
+        _set_own_of_sealed(state, members, reset, values)
+        return
     if is_known_only_as_a_whole(lens):
         fixed = [name for name in BLACK_BOX_FIXED if values.get(name)]
         if fixed:
@@ -733,6 +756,40 @@ def set_element_tolerances(
                 f"it (gap_mm) has a tolerance, not {', '.join(others)}"
             )
     _set_own(state, lens.element_id, reset, values)
+
+
+def _set_own_of_sealed(
+    state: OpticalState, members: list[int], reset: bool, values: Mapping[str, float | None]
+) -> None:
+    """``set_element_tolerances`` of a part in one housing, asked of any of its elements: how it is
+    mounted is kept with its first element, and the gap behind it with its last."""
+    made = [
+        name for name, value in values.items() if name not in MOUNTING_TOLERANCE_NAMES and value
+    ]
+    if made:
+        raise ValueError(
+            f"{part_name(state, members[0])} is one part in its housing: its {', '.join(made)} cannot "
+            "be toleranced, only how it is mounted"
+        )
+    ids = [state.elements[index].element_id for index in members]
+    mounted = {name: values.get(name) for name in ("decentre_mm", "tilt_deg")}
+    for name, value in values.items():
+        if value is not None:
+            _checked_tolerance(name, value)  # before anything is changed
+    if reset:
+        for element_id in ids:
+            _set_own(state, element_id, True, {})
+    # One that an older file gives to each of its elements gives way to the part's
+    own = dict(state.tolerances.element_tolerances)
+    for element_id in ids[1:]:
+        if element_id in own:
+            kept = replace(
+                own[element_id], **{n: None for n, v in mounted.items() if v is not None}
+            )
+            own.pop(element_id) if kept.is_empty else own.update({element_id: kept})
+    state.tolerances = replace(state.tolerances, element_tolerances=own)
+    _set_own(state, ids[0], False, mounted)
+    _set_own(state, ids[-1], False, {"gap_mm": values.get("gap_mm")})
 
 
 def _check_mirror_tolerances(mirror: PlacedMirror, values: Mapping[str, float | None]) -> None:
@@ -861,6 +918,7 @@ def tolerance_set_summary(state: OpticalState) -> dict:
                 "element": index,
                 "name": assembly_errors.body_name(state, index),
                 "elements": members,
+                "is_one_part": index in assembly_errors.sealed_bodies(state),
                 **body_tolerances(state, index).to_dict(),
             }
             for index, members in assembly_errors.bodies_toleranced(state).items()
@@ -868,7 +926,9 @@ def tolerance_set_summary(state: OpticalState) -> dict:
         "lenses": [
             {"element": index, "name": element.name, **lens_tolerances(state, index).to_dict()}
             for index, element in enumerate(state.elements)
-            if isinstance(element, PlacedLens) and part_index(state, index) == index
+            if isinstance(element, PlacedLens)
+            and part_index(state, index) == index
+            and sealed_indices(state, index) is None  # one of ``assemblies``
         ],
         "mirrors": [
             {"element": index, "name": element.name, **mirror_tolerances(state, index).to_dict()}

@@ -14,7 +14,8 @@ from raycrafter.core import assembly_errors
 from raycrafter.core.assembly_errors import bodies_toleranced, body_name
 from raycrafter.core.instruments import single_part_indices
 from raycrafter.core.perturbation import SOURCE_INDEX, ElementErrors
-from raycrafter.core.return_pass import layout, return_of
+from raycrafter.core.return_pass import layout, part_index, return_of
+from raycrafter.core.sealed_parts import part_name
 from raycrafter.core.state import OpticalState, PlacedLens, PlacedMirror
 from raycrafter.core.tolerance_set import (
     ERRORS_OF_TOLERANCE,
@@ -121,7 +122,7 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
                         index,
                         error,
                         tolerance,
-                        f"{body_name(state, index)} as one body: {ERROR_WORDS[error]}",
+                        f"{_body_words(state, index)}: {ERROR_WORDS[error]}",
                     )
                     for error in ERRORS_OF_TOLERANCE[name]
                 ]
@@ -157,12 +158,18 @@ def error_terms(state: OpticalState, compensator_gaps: list[int]) -> list[ErrorT
     return terms
 
 
+def _body_words(state: OpticalState, body: int) -> str:
+    """What an assembly moved as one is called before its error: a sealed part cannot move otherwise."""
+    name = body_name(state, body)
+    return name if body in assembly_errors.sealed_bodies(state) else f"{name} as one body"
+
+
 def build_name(state: OpticalState, index: int) -> str:
-    """What an element is called in the analysis: one met again on the way back of a return pass
-    (#588) says so, as it is the same part as one in front."""
+    """What an element is called in the analysis, the part's name if it is of one in one housing. One met
+    again on the way back of a return pass (#588) says so, as it is the same part as one in front."""
     if assembly_errors.is_body(index):
         return assembly_errors.body_name(state, index)
-    name = state.elements[index].name
+    name = part_name(state, part_index(state, index))
     return name if return_of(state, index) is None else f"{name} (way back)"
 
 

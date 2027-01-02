@@ -16,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from raycrafter.core import beam_expander_parts, sealed_parts
 from raycrafter.core.search_form import Values
 from raycrafter.core.search_report import (
     Length,
@@ -68,6 +69,17 @@ def preferred_of(values: Values) -> str | None:
 
 def part_of(part_number: str, turned: bool, gap_after_mm: float | None) -> Part:
     """A part as the window lists it; one that no catalogue has by its number or name alone."""
+    if part_number in beam_expander_parts.PARTS:
+        times = beam_expander_parts.nominal_magnification(part_number)
+        coating = part_number[-1]
+        return Part(
+            part_number,
+            beam_expander_parts.VENDOR,
+            turned,
+            f"beam expander, {times:g}\u00d7",
+            COATINGS.get(coating, coating),
+            gap_after_mm,
+        )
     entry = load_catalog().get(part_number)
     if entry is None:
         return Part(part_number, "", turned, "", "", gap_after_mm)
@@ -88,9 +100,12 @@ def part_of(part_number: str, turned: bool, gap_after_mm: float | None) -> Part:
 
 def air_lengths(state: OpticalState, to_image: bool = True) -> tuple[Length, ...]:
     """The air between the lenses of a straight design, and behind the last (unless ``to_image`` is
-    False), to be marked under its drawing; the last one with its unit."""
-    starts = [element.z for element in state.elements[1:]] + ([state.image_z] if to_image else [])
-    ends = [element.back_z for element in state.elements][: len(starts)]
+    False), to be marked under its drawing; the last one with its unit. That inside a part in one
+    housing is not."""
+    parts = sealed_parts.parts(state)
+    starts = [state.elements[part[0]].z for part in parts[1:]]
+    starts += [state.image_z] if to_image else []
+    ends = [state.elements[part[-1]].back_z for part in parts][: len(starts)]
     if not starts:
         return ()
     texts = [f"{start - end:.1f}" for end, start in zip(ends, starts, strict=True)]

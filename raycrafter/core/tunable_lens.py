@@ -387,6 +387,7 @@ KIND = InstrumentKind(
     summary=summary,
     in_instruments_menu=False,  # a part, like a lens: it has a tool of its own
     single_part=True,
+    is_sealed=True,
     inputs_in_dialog=True,
     bar_inputs=("power_dpt",),
     input_limits=input_limits,

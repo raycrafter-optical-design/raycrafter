@@ -45,7 +45,7 @@ from PyQt6.QtWidgets import (
 
 from raycrafter.control.tolerance_report_view import OpenToleranceReport, ReportSnapshot
 from raycrafter.core import return_pass
-from raycrafter.core.assembly_errors import bodies
+from raycrafter.core.assembly_errors import bodies, sealed_bodies
 from raycrafter.core.bench_tolerances import LIGHT, PARALLEL, judged_by, starting_errors
 from raycrafter.core.collection_build_errors import FIXED, BuildErrors
 from raycrafter.core.mount_presets import MOUNT_PRESETS, matching_mount
@@ -226,9 +226,9 @@ class ToleranceDialog(ScrollingDialog):
             self.objective.setToolTip(
                 "How far your objective may be off the axis, in its own mount"
             )
-        # Shown only for a design with an assembly of lenses
+        # Shown only for a design with an assembly of lenses that the user put together
         self.assemblies: QComboBox | None = None
-        if bodies(model.state):
+        if len(bodies(model.state)) > len(sealed_bodies(model.state)):
             self.assemblies = drop_down(MOUNT_WIDTH_PX)
             self.assemblies.addItem("Each lens is off on its own", False)
             self.assemblies.addItem("Each assembly is off as one body", True)

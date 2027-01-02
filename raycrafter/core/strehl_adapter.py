@@ -495,7 +495,9 @@ class Reporter:
                 if self.gap_set_too and gap is not None:
                     said += f", and the {ORDINALS[gap - 1]} gap set for the most parallel light,"
             elif not self.has_image:
-                said = "the space between the lenses set anew"
+                between = "the space between the lenses set anew"
+                focused = getattr(getattr(design, "expander", None), "focused_part", "")
+                said = f"the focus of the {focused} set anew" if focused else between
             else:
                 said = "the focus set anew"
                 if gap is not None:

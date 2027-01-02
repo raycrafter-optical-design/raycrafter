@@ -507,10 +507,11 @@ class OpticalModel(ModelFiles, ModelAnalyses):
 
     def delete_element(self, element_index: int) -> None:
         """Remove one element and the locks either side of it (``placement.delete_element``);
-        an element of a cage cube, which is one part, removes the whole cube
-        (``instruments.single_part_indices``)."""
-        if instruments.single_part_indices(self.state, element_index) is not None:
-            self.remove_instrument(element_index)
+        an element of a part that is one, such as a cage cube, removes the whole part
+        (``instruments.single_part_indices``), also where the light meets it again on its way back."""
+        part = return_pass.part_index(self.state, element_index)
+        if instruments.single_part_indices(self.state, part) is not None:
+            self.remove_instrument(part)
         else:
             self._delete_one_element(element_index)
 

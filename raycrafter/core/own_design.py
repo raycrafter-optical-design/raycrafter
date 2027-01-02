@@ -21,8 +21,10 @@ import copy
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
+from raycrafter.core import beam_expander_parts, sealed_parts
 from raycrafter.core.back_aperture import back_aperture_index
 from raycrafter.core.fast_trace import Light
+from raycrafter.core.instruments import kind_of
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.own_design_parabolas import relay_parabolas, turned_to_scan
 from raycrafter.core.scattered_collection import oba_z_mm
@@ -30,6 +32,7 @@ from raycrafter.core.searched_design import PlacedPart, set_light
 from raycrafter.core.state import (
     AnyElement,
     BeamField,
+    Instrument,
     OpticalState,
     PlacedCubeSection,
     PlacedLens,
@@ -101,15 +104,36 @@ class OwnLenses:
         return [each for each in self.elements if isinstance(each, PlacedLens | PlacedMirror)]
 
     @property
-    def gaps_mm(self) -> list[float]:
-        """Between the lenses, vertex to vertex."""
-        lenses = self.lenses
-        return [float(back.z - front.back_z) for front, back in zip(lenses, lenses[1:])]
+    def instruments(self) -> dict[int, Instrument]:
+        """The parts in one housing (``sealed_parts``) among them, by assembly."""
+        return sealed_parts.kept_instruments(self.bench, self.elements)
+
+    @property
+    def groups(self) -> list[range]:
+        """Which of ``lenses`` are each part to buy: one each, or all those in one housing."""
+        sealed, lenses = self.instruments, self.lenses
+        found: list[range] = []
+        for index, lens in enumerate(lenses):
+            if (
+                index
+                and lens.assembly_id in sealed
+                and lenses[index - 1].assembly_id == lens.assembly_id
+            ):
+                found[-1] = range(found[-1].start, index + 1)
+            else:
+                found.append(range(index, index + 1))
+        return found
 
     @property
     def parts(self) -> list[PlacedPart]:
         """What to buy. A lens that no catalogue has goes by its name."""
-        return [_part_of(each) for each in self.lenses]
+        sealed, lenses = self.instruments, self.lenses
+        found = []
+        for group in self.groups:
+            lens = lenses[group[0]]
+            recipe = None if lens.assembly_id is None else sealed.get(lens.assembly_id)
+            found.append(_part_of(lens) if recipe is None else _sealed_part(recipe, lens))
+        return found
 
     @property
     def name(self) -> str:
@@ -126,6 +150,15 @@ def _part_of(element: PlacedLens | PlacedMirror) -> PlacedPart:
             return PlacedPart("", element.usual_name, False)
         return PlacedPart(part.vendor, part.part_number, False)
     return PlacedPart(element.vendor or "", element.part_number or element.name, is_turned(element))
+
+
+def _sealed_part(recipe: Instrument, first: PlacedLens | PlacedMirror) -> PlacedPart:
+    """A part in one housing, as it is sold. It is turned round if ``first``, the element of it that the
+    light meets first, is not the one it is built with in front (``turned_design.mirrored``)."""
+    kind = kind_of(recipe.kind)
+    vendor = beam_expander_parts.VENDOR if recipe.kind == beam_expander_parts.KIND_NAME else ""
+    turned = kind.build(recipe.inputs)[0].name != first.name
+    return PlacedPart(vendor, kind.default_name(recipe.inputs), turned)
 
 
 def is_turned(lens: PlacedLens) -> bool:
@@ -399,6 +432,8 @@ def on_a_bench(
         number: name for number, name in own.bench.assembly_names.items() if number in grouped
     }
     model.state.next_assembly_id = own.bench.next_assembly_id
+    model.state.instruments = own.instruments  # still one part, with its focus
+    sealed_parts.lock_inside(model.state)
     return model
 
 

@@ -421,6 +421,12 @@ class InstrumentKind:
         True for a kind the user sees as one part, whose elements are only how it is built (a
         cage cube's openings and optic, a bought beam expander's two groups): it is listed, named
         and deleted as one, and cannot be detached, since its elements mean nothing apart.
+    is_sealed : bool
+        True for a single part of lenses in one housing (``core.sealed_parts``): it is mounted, and off
+        its place, as one body, and light can go back through it.
+    focus_gap_input : str or None
+        For a sealed kind, the input that makes the gap inside it longer, mm for mm (a beam expander's
+        focus ring); None if nothing does.
     bar_inputs : tuple of str
         For a single-part kind, the inputs that the context bar shows, each applied as it is
         changed: what can be adjusted on the part itself, not which part it is.
@@ -479,6 +485,8 @@ class InstrumentKind:
     assembly_name: Callable[[Mapping[str, InstrumentInput]], str] | None = None
     in_instruments_menu: bool = True
     single_part: bool = False
+    is_sealed: bool = False
+    focus_gap_input: str | None = None
     bar_inputs: tuple[str, ...] = ()
     input_limits: (
         Callable[[Mapping[str, InstrumentInput]], dict[str, tuple[float, float]]] | None

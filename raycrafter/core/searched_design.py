@@ -31,6 +31,7 @@ from raycrafter.core.gaps import air_gaps, closest_sag_difference_mm
 from raycrafter.core.model import OpticalModel
 from raycrafter.core.quick_builds import Builds, Setter, simulated_builds
 from raycrafter.core.scanner_figures import ScannerFigures
+from raycrafter.core.sealed_parts import part_number
 from raycrafter.core.state import BeamProfile, OpticalState, PlacedLens
 from raycrafter.core.tolerancing import SEARCH_PUPIL_SAMPLES, FieldGrid, judged_waves
 from raycrafter.core.transmission import compute_transmission
@@ -624,6 +625,8 @@ def as_built(
         ):
             gc.collect()
             found = _as_built_of(so_far, wavelengths)
+            if so_far.adjusted_gap is not None:  # parts are counted, not elements
+                found.adjusted_gap = part_number(state, so_far.adjusted_gap)
             if is_behind is not None and is_behind(found):
                 break
     finally:
