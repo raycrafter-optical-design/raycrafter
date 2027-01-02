@@ -62,6 +62,13 @@ def scan_section(state: OpticalState, number: int) -> str:
     return X_SECTION if abs(along_x) > abs(along_y) else Y_SECTION
 
 
+def _direction_sign(state: OpticalState, number: int, section: str) -> float:
+    """-1.0 if a positive angle of the scanner ``number`` moves the beam down the section's axis, as
+    ``field_names.axis_signs``, but also where the scanners are not called x and y: the view is."""
+    along = scanners.scan_direction(scanners.scanning_mirrors(state)[number])
+    return -1.0 if along[0 if section == X_SECTION else 1] < 0.0 else 1.0
+
+
 def swept_sections(state: OpticalState) -> dict[str, int]:
     """Each section that something scans in, from above first, and the number of the scanner that
     sweeps the furthest in it. Empty with no scanner."""
@@ -117,6 +124,9 @@ def scan_views(state: OpticalState) -> list[ScanView]:
         indices = drawn_field_indices(state, number)
         if not indices:
             continue
+        sign = _direction_sign(state, number, section)
+        if sign < 0.0:
+            indices = indices[::-1]  # from the lowest angle shown
         own_colours = state.colour_rule == ColourRule.CUSTOM
         colours = field_colours(state) if own_colours else scan_colours(state, number)
         views.append(
@@ -130,7 +140,9 @@ def scan_views(state: OpticalState) -> list[ScanView]:
                 ),
                 field_indices=tuple(indices),
                 colours=tuple(colours[index] for index in indices),
-                angles_deg=tuple(state.fields[index].scan_angles_deg[number] for index in indices),
+                angles_deg=tuple(
+                    sign * state.fields[index].scan_angles_deg[number] + 0.0 for index in indices
+                ),
             )
         )
     return views

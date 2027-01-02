@@ -12,7 +12,7 @@ import pytest
 from raycrafter import palette
 from raycrafter.control.tools import DesignTools
 from raycrafter.core import scan_map, scanners, wavefront_results
-from raycrafter.core.error_sources import source_lines
+from raycrafter.core.error_sources import error_sources, source_lines
 from raycrafter.core.examples import (
     galvo_pair_scan_tube_catalogue,
     parabolic_scan_engine_catalogue,
@@ -21,6 +21,7 @@ from raycrafter.core.examples import (
 )
 from raycrafter.core.field_names import scan_line
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.pupil_wave import PupilWave
 from raycrafter.core.scan_map import (
     NO_MAP_REASON,
     RMS_WAVEFRONT,
@@ -32,7 +33,7 @@ from raycrafter.core.scan_map import (
 )
 from raycrafter.core.state import BeamProfile, MirrorScan, OpticalState, PlacedMirror
 from raycrafter.core.wavefront_results import compute_psf, compute_wavefront_vs_field
-from raycrafter.core.zernike import compute_zernike
+from raycrafter.core.zernike import compute_zernike, zernike_terms, zernike_values
 from raycrafter.report import comparison
 from raycrafter.report.comparison import ComparedDesign, build_comparison_html
 from raycrafter.report.figures import draw_named_plot
@@ -258,6 +259,43 @@ def test_for_a_whole_pupil_it_is_the_zernike_terms():
     ]
     assert np.isclose(defocus, abs(terms[3]), rtol=0.01).any()
     assert np.isclose(astigmatism, np.hypot(terms[4], terms[5]), rtol=0.01).any()
+
+
+@pytest.mark.parametrize("light", ["whole", "gaussian", "half"])
+def test_known_aberrations_are_found_again(light):
+    """A made-up wave, its terms made independent here one after another (Gram-Schmidt)."""
+    across = np.linspace(-1.0, 1.0, 81)
+    x, y = (each.ravel() for each in np.meshgrid(across, across))
+    lit = (np.hypot(x, y) <= 1.0) & ((light != "half") | (x < 0.2))
+    x, y = x[lit], y[lit]
+    weight = np.exp(-2.0 * (x**2 + y**2)) if light == "gaussian" else np.ones_like(x)
+    weight = weight / weight.sum()
+    error = np.zeros_like(x)
+    done: list[np.ndarray] = []
+    wanted = {6: 0.7, 7: 0.3, 8: -0.4, 11: 0.2}
+    for term in zernike_terms():
+        shape = zernike_values(term, x, y)
+        for before in done:
+            shape = shape - np.sum(weight * shape * before) * before
+        shape = shape / np.sqrt(np.sum(weight * shape**2))
+        done.append(shape)
+        error += wanted.get(term.noll_index, 0.0) * shape
+    wave = PupilWave(
+        1000.0,
+        phase_mm=(error + 0.3 * x + 2.0) * 1e-3,
+        cosine_l=0.1 * x,
+        cosine_m=0.1 * y,
+        pupil_x=x,
+        pupil_y=y,
+        amplitude=weight,
+        row=np.round((y + 1.0) * 40).astype(int),
+        column=np.round((x + 1.0) * 40).astype(int),
+    )
+    kinds = error_sources(wave)
+    assert kinds["astigmatism"] == pytest.approx(0.7, rel=1e-6)
+    assert kinds["coma"] == pytest.approx(0.5, rel=1e-6)
+    assert kinds["spherical aberration"] == pytest.approx(0.2, rel=1e-6)
+    assert kinds["defocus"] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_the_lines_of_a_hover_are_the_largest_few():

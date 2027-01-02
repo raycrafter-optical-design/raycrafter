@@ -12,7 +12,8 @@ which line they follow (``scan_line``): "x swept, y at -10.00°".
 (``scanners.scan_direction``). Where that says too little, as two scanners move it the same way or one
 moves it at a slant, all go by their mirrors' names.
 
-**Signs** (``axis_signs``): on an axis called x or y, + is the beam moving towards +x or +y. A scanner
+**Signs** (``axis_signs``): on an axis called x or y, + is the beam moving towards +x or +y as it leaves that
+mirror (a relay behind it may turn the image over). A scanner
 that turns it towards -y at a positive scan angle, as set (``BeamField.scan_angles_deg``), is then at
 y=-5.00° with its angle at 5°. Under a mirror's own name the sign is that of the angle as set. The sweeps
 themselves go by the angle as set, so a line that runs the other way says it: "x swept towards -x".
@@ -26,7 +27,7 @@ import math
 from collections.abc import Callable, Sequence
 
 from raycrafter.core import scanners
-from raycrafter.core.state import AnyField, OpticalState
+from raycrafter.core.state import AnyField, OpticalState, PlacedMirror
 
 # A scanner is called x or y if it moves the beam within this angle of that axis.
 NEAR_AXIS_DEG = 30.0
@@ -47,13 +48,8 @@ def axis_names(state: OpticalState) -> list[str]:
     in which it moves the beam; or the mirrors' own names where two move it the same way, or one
     is further than ``NEAR_AXIS_DEG`` from both. Mirrors of one name are numbered."""
     mirrors = scanners.scanning_mirrors(state)
-    letters = []
-    for mirror in mirrors:
-        along_x, along_y = (abs(part) for part in scanners.scan_direction(mirror))
-        off_axis_deg = math.degrees(math.atan2(min(along_x, along_y), max(along_x, along_y)))
-        if off_axis_deg <= NEAR_AXIS_DEG + 1e-9:
-            letters.append("x" if along_x > along_y else "y")
-    if len(set(letters)) == len(mirrors):
+    letters = _axis_letters(mirrors)
+    if letters:
         return letters
     names = [mirror.name for mirror in mirrors]
     return [
@@ -62,15 +58,28 @@ def axis_names(state: OpticalState) -> list[str]:
     ]
 
 
+def _axis_letters(mirrors: Sequence[PlacedMirror]) -> list[str]:
+    """ "x" or "y" for each of the scanners; empty where those do not tell them apart."""
+    letters = []
+    for mirror in mirrors:
+        along_x, along_y = (abs(part) for part in scanners.scan_direction(mirror))
+        off_axis_deg = math.degrees(math.atan2(min(along_x, along_y), max(along_x, along_y)))
+        if off_axis_deg <= NEAR_AXIS_DEG + 1e-9:
+            letters.append("x" if along_x > along_y else "y")
+    return letters if len(set(letters)) == len(mirrors) else []
+
+
 def axis_signs(state: OpticalState) -> list[float]:
     """What each scanner's angle as set is multiplied by to be the one shown under its name
     (``axis_names``): -1.0 for an axis x or y that a positive angle moves the beam down, else 1.0."""
-    signs = []
-    for name, mirror in zip(axis_names(state), scanners.scanning_mirrors(state), strict=True):
-        along_x, along_y = scanners.scan_direction(mirror)
-        along = {"x": along_x, "y": along_y}.get(name, 1.0)
-        signs.append(-1.0 if along < 0.0 else 1.0)
-    return signs
+    mirrors = scanners.scanning_mirrors(state)
+    letters = _axis_letters(mirrors)
+    if not letters:
+        return [1.0] * len(mirrors)
+    return [
+        -1.0 if scanners.scan_direction(mirror)["xy".index(letter)] < 0.0 else 1.0
+        for letter, mirror in zip(letters, mirrors, strict=True)
+    ]
 
 
 def named_angles(

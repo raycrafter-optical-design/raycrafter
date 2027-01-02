@@ -171,8 +171,9 @@ class WavefrontTools:
         corners too, and whether it is lopsided.
 
         across and up are the two scanners (name, and angles_deg from one end of the scan to the
-        other; for a scanner named x or y, + is the beam moving towards +x or +y, which can be the
-        opposite of a field's scan_angles_deg). strehl, strehl_bound, rms_wavefront_waves and light
+        other; for a scanner named x or y, + is the beam moving towards +x or +y as it leaves that
+        mirror, which can be the opposite of a field's scan_angles_deg; so in every scan_line).
+        strehl, strehl_bound, rms_wavefront_waves and light
         have a row for each angle of up,
         and in it a value for each angle of across; light is "all", "cut" (part of it cut off) or
         "none". 0.8 or more is diffraction limited; strehl_bound is as in get_psf. The grid is even,

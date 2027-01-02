@@ -20,7 +20,7 @@ import numpy as np
 from raycrafter.core import field_names, scanners
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_names import field_name, named_angles, swept_line_text
-from raycrafter.core.plot_geometry import detector_fraction_text, field_position_text
+from raycrafter.core.plot_geometry import detector_fraction_text, position_text
 from raycrafter.core.state import AnyField, ColourRule, OpticalState
 
 FIELD_NUMBER_PATTERN = re.compile(r"\bField (\d+)\b")
@@ -63,7 +63,7 @@ def label_with_position(state: OpticalState, index: int, joint: str = " at ") ->
     """A field's name and where it is, "Field 1 at +5.0 deg"; a scan point's name says both."""
     if is_scan(state):
         return field_label(state, index)
-    return f"{field_name(index)}{joint}{field_position_text(state.fields[index])}"
+    return f"{field_name(index)}{joint}{position_text(state, state.fields[index])}"
 
 
 def with_labels(state: OpticalState, text: str) -> str:

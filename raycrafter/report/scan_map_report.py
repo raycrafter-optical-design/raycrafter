@@ -48,22 +48,19 @@ def scan_map_dict(result: ScanMapResult, other: ScanMapResult | None = None) -> 
     """The map as the JSON-ready dictionary ``assets/scan_map.js`` reads. ``maps`` is the map as the
     design is judged and, if there is an ``other`` (``compute_scan_map_both_ways``), that with field
     curvature and tilt counted the other way, which the page's ``box`` switches to: its text, and
-    whether it starts ticked. Both have one colour scale, so that the switch shows what changes."""
-    tops = {
-        view: max(top_of_scale(each, view) for each in (result, other) if each is not None)
-        for view in VIEWS
-    }
+    whether it starts ticked. Each has the colour scale it has in the window: on one for both, the
+    defocus of the one left nothing of the differences in the other."""
     return {
         "x_label": axis_label(result.across_name),
         "y_label": axis_label(result.up_name),
         "across": angle_ticks(result.across_deg),
         "up": angle_ticks(result.up_deg),
         "box": None if other is None else {"text": IGNORE_CURVATURE, "ticked": result.at_own_foci},
-        "maps": [_map_dict(each, tops) for each in (result, other) if each is not None],
+        "maps": [_map_dict(each) for each in (result, other) if each is not None],
     }
 
 
-def _map_dict(result: ScanMapResult, tops: dict[str, float]) -> dict:
+def _map_dict(result: ScanMapResult) -> dict:
     """One map: each of ``views`` has an entry for every cell, and so has ``cells``, whose ``lines`` are
     what a hover says. The cells go row by row, from the lowest angles."""
     places = [
@@ -73,7 +70,8 @@ def _map_dict(result: ScanMapResult, tops: dict[str, float]) -> dict:
     ]
     views = []
     for view in VIEWS:
-        values, marked, top = result.values(view), is_marked(result, view), tops[view]
+        values, marked = result.values(view), is_marked(result, view)
+        top = top_of_scale(result, view)
         cells = []
         for place in places:
             colour = cell_colour(float(values[place]), view, top)

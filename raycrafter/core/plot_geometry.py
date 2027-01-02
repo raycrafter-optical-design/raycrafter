@@ -27,7 +27,7 @@ from raycrafter.core.collimation import CollimationResult
 from raycrafter.core.distortion import DistortionResult
 from raycrafter.core.element_drawing import mirror_outline_mm
 from raycrafter.core.far_field import far_field_text, refocused_text
-from raycrafter.core.field_names import field_name
+from raycrafter.core.field_names import field_name, scan_position_text
 from raycrafter.core.field_sweep import BackApertureResult, FootprintResult
 from raycrafter.core.fields import chief_ray_angle_deg, field_height_mm
 from raycrafter.core.focal_rays import WavelengthRays
@@ -708,6 +708,12 @@ def field_position_text(light: AnyField) -> str:
     return f"x = {light.height_x_mm:+.2f}, y = {light.height_y_mm:+.2f} mm"
 
 
+def position_text(state: OpticalState, light: AnyField) -> str:
+    """Where a field of a bench is: for a scan position its angles as its name gives them
+    (``field_names.scan_position_text``), "x=-10.00°, y=0.00°"; else ``field_position_text``."""
+    return scan_position_text(state, light) or field_position_text(light)
+
+
 def magnification_text(magnification: float) -> str:
     """The paraxial magnification for display, e.g. "M=-20.00x", or "M=-" if it has none."""
     if not np.isfinite(magnification):
@@ -815,7 +821,7 @@ def focus_entry_labels(state: OpticalState, groups: list[tuple[int, ...]]) -> li
     """A label for each of ``focal_rays.focus_groups``: where its fields are, e.g.
     "+2.0 deg", and where entries share that, what tells them apart."""
     lights = [state.fields[group[0]] for group in groups]
-    labels = [field_position_text(light) for light in lights]
+    labels = [position_text(state, light) for light in lights]
     details = (
         ("diameter_mm", "Ø{:g} mm"),
         ("vergence_dioptres", "{:+g} D"),

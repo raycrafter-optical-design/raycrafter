@@ -16,7 +16,7 @@ from raycrafter.core.correction_collar import has_collar, setting_text
 from raycrafter.core.element_drawing import black_box_side_text
 from raycrafter.core.field_colours import field_colours
 from raycrafter.core.field_names import field_name
-from raycrafter.core.plot_geometry import field_position_text, focal_length_text
+from raycrafter.core.plot_geometry import focal_length_text, position_text
 from raycrafter.core.polarisation_plates import axis_text, is_wave_plate
 from raycrafter.core.replacement import focal_length_mm
 from raycrafter.core.state import (
@@ -236,7 +236,7 @@ def field_legend_html(state: OpticalState) -> str:
         f'<button type="button" class="field-chip" data-field="{index}" aria-pressed="true" '
         f'title="Click to hide or show {field_name(index)} in every plot">'
         f'<span class="swatch" style="background:{colour}"></span>'
-        f"{html.escape(field_name(index))} <small>{html.escape(field_position_text(light))}</small></button>"
+        f"{html.escape(field_name(index))} <small>{html.escape(position_text(state, light))}</small></button>"
         for index, (light, colour) in enumerate(zip(state.fields, field_colours(state)))
     )
     return f'<div class="field-legend" role="group" aria-label="Fields">{chips}</div>'

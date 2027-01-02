@@ -39,7 +39,7 @@ from raycrafter.core.back_aperture import (
 from raycrafter.core.field_names import field_name
 from raycrafter.core.field_sweep import BACK_APERTURE_RAYS, PlaneFootprint, trace_to_surface
 from raycrafter.core.light_guide import point_place
-from raycrafter.core.plot_geometry import detector_fraction_text, field_position_text
+from raycrafter.core.plot_geometry import detector_fraction_text, position_text
 from raycrafter.core.state import (
     AnyField,
     ElementRef,
@@ -517,7 +517,7 @@ def legend_label(state: OpticalState, footprint: FieldFootprint, with_wavelength
         if state.light_guide is not None
         else field_name(footprint.field_index)
     )
-    label = f"{name}: {field_position_text(light)}"
+    label = f"{name}: {position_text(state, light)}"
     return f"{label}, {footprint.wavelength_nm:g} nm" if with_wavelength else label
 
 

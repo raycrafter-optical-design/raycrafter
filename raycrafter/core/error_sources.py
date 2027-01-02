@@ -40,10 +40,11 @@ def error_sources(wave: PupilWave) -> dict[str, float]:
     Returns
     -------
     dict
-        Empty with no light, or too little of it to tell the terms apart.
+        Empty with no light, or too little of it to tell the terms apart, and for a wavefront that
+        jumps from ray to ray.
     """
     terms = zernike_terms()[FIRST_TERM - 1 :]
-    if wave.unavailable_reason or not wave.phase_mm.size:
+    if wave.unavailable_reason or not wave.phase_mm.size or not wave.has_no_jumps:
         return {}
     nodes = wave.nodes
     if np.count_nonzero(nodes.weight) <= 2 * len(terms):

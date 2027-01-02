@@ -40,6 +40,7 @@ from raycrafter.core.collection_scene import (
     scene_to_plain,
 )
 from raycrafter.core.collimation import compute_collimation
+from raycrafter.core.field_names import scan_position_text
 from raycrafter.core.fields import largest_angle_field_index
 from raycrafter.core.focal_rays import FocalRaysResult, compute_focal_rays
 from raycrafter.core.focus_curves import compute_field_curvature
@@ -508,10 +509,10 @@ def _take_footnotes(row: list[Figure], names: Sequence[str], drawn: Sequence[boo
 
 def _focus_title(state: OpticalState, result: FocalRaysResult) -> str:
     """What the rays at focus are of. A beam that a scanning mirror turns is named by its scan
-    angle: its own angle, which ``focus_label`` gives, is that before the mirror."""
-    angles = state.fields[result.field_index].scan_angles_deg
-    if angles:
-        return f"scan angle {max(angles, key=abs):+.1f} deg"
+    angles: its own angle, which ``focus_label`` gives, is that before the mirror."""
+    where = scan_position_text(state, state.fields[result.field_index])
+    if where:
+        return f"scan angle {where}"
     return figures.focus_label(state, result)
 
 

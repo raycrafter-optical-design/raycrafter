@@ -1,6 +1,7 @@
 """What fields are called on a bench that scans, and which line a sweep follows (#645)."""
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,12 +14,16 @@ from raycrafter.core.examples import (
     parabolic_scan_engine_catalogue,
     relay_4f_galvos_catalogue,
 )
+from raycrafter.core.footprint_diagram import legend_label
 from raycrafter.core.model import OpticalModel
+from raycrafter.core.plot_geometry import focus_entry_labels
 from raycrafter.core.scan_map import compute_scan_map, scan_grid
+from raycrafter.core.scan_view import scan_views
 from raycrafter.core.state import OpticalState
+from raycrafter.core.svg_export import save_svg
 from raycrafter.core.wavefront import SWEEP_PUPIL_SAMPLES, trace_wavefronts
 from raycrafter.core.wavefront_results import compute_wavefront_vs_field, judge_waves
-from raycrafter.report import scan_fields
+from raycrafter.report import comparison, scan_fields
 
 
 def engine_turned(*turns_deg: float) -> OpticalState:
@@ -174,3 +179,31 @@ def test_every_sweep_works_with_the_evaluation_plane_in_front_of_the_second_scan
     model.set_evaluation_plane(second.z - 20.0)
     for name in SWEEPS:
         getattr(model, name)()  # raises nothing, whether or not there is a focus
+
+
+def test_everything_that_names_a_scan_position_gives_it_the_same_angles(tmp_path):
+    """The report's ray diagram and its key of colours, the focus list, the footprints' legend and
+    the exported drawing; the pair's second mirror is the one that goes the other way."""
+    state = galvo_pair_scan_tube_catalogue()
+    view = scan_views(state)[1]
+    shown = [(colour, f"Y scan {scan_fields.angle_text(angle)}") for angle, colour in
+             zip(view.angles_deg, view.colours)]  # fmt: skip
+    assert view.angles_deg == (-5.0, 0.0, 5.0)
+    assert set(shown) == set(scan_fields.colour_key(state) or [])
+    index = [light.scan_angles_deg for light in state.fields].index((0.0, -5.0))
+    where = "x=0.00°, y=5.00°"
+    assert field_names.field_title(state, index) == f"Field {index}: {where}"
+    assert focus_entry_labels(state, [(index,)]) == [where]
+    footprint = SimpleNamespace(field_index=index, wavelength_nm=555.0)
+    assert legend_label(state, footprint, False) == f"Field {index}: {where}"
+    rays = SimpleNamespace(field_index=index)
+    assert comparison._focus_title(state, rays) == f"scan angle {where}"
+    assert where in save_svg(state, tmp_path / "bench.svg").read_text(encoding="utf-8")
+
+
+def test_a_mirror_labelled_y_is_not_taken_for_the_axis():
+    """Two that move the beam the same way go by their labels, and keep the sign as set."""
+    state = engine_turned(180.0, 0.0)
+    for mirror, label in zip(scanners.scanning_mirrors(state), ("x", "y")):
+        mirror.label = label
+    assert field_names.axis_signs(state) == [1.0, 1.0]

@@ -547,4 +547,6 @@ N: with little free memory all is done in one process, as before. Light searches
 ### 270102 Scan positions are named x and y, the directions the beam moves in (#645, Rob)
 D: "Field 1: x=-10.00°, y=0.00°" in the window's lists and plot titles; the number stays. The mirrors' names where x and y do not tell them apart.
 W: "Field 1" said nothing of where it is, and element names ("Scanning mirror" twice) not which is which. Until now names avoided x and y on purpose, as "x" might be taken for a mirror's own axis.
-D: over 30 degrees from both axes counts as neither; the sign stays that of the scan angle as set. Chosen by the worker; Rob has not been asked.
+D: over 30 degrees from both axes counts as neither; chosen by the worker.
+D: on x and y, + is the beam moving to +x / +y as it leaves the mirror (`axis_signs`), everywhere an angle is shown beside those names; the sweeps trace the angle as set. Rob was told, and has not answered.
+W: a galvo pair's second mirror goes to -y at a positive angle, so the 2D map was upside down.

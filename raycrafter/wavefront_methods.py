@@ -203,7 +203,7 @@ class WavefrontMethods:
         ``strehl`` and ``rms_waves`` have a row for each of ``up_deg`` and a column for each of
         ``across_deg``: the scan angles of the scanners ``up_name`` and ``across_name``, from one
         end of each one's scan to the other. On an axis called x or y, + is the beam moving
-        towards +x or +y: the opposite of the angle as set, where that moves it the other way.
+        towards +x or +y as it leaves that mirror: the opposite of the angle as set, where that moves it the other way.
         The grid is even and its own, not the design's
         fields. ``strehl_bound``, ``collimated`` and ``notes`` are as for ``wavefront_vs_field``,
         ``lit`` is False where no light gets through and ``vignetted`` True where some is cut off.

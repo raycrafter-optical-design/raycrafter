@@ -112,7 +112,7 @@ from raycrafter.core.light_guide_image import (
     guide_point_shares,
 )
 from raycrafter.core.model import OpticalModel
-from raycrafter.core.plot_geometry import field_position_text
+from raycrafter.core.plot_geometry import position_text
 from raycrafter.core.rim_diffraction import without_rim_notes
 from raycrafter.core.state import OpticalState
 from raycrafter.core.trace_agreement import rays_agree, spots_agree
@@ -1023,7 +1023,7 @@ class MainWindow(WindowLayout, ElementCommands, AnalysisTabControl, QMainWindow)
         position "x=-10.00°, y=0.00°")."""
         state = self.model.state
         light = state.selected_field
-        return field_names.scan_position_text(state, light) or field_position_text(light)
+        return position_text(state, light)
 
     def field_title(self, field_index: int) -> str:
         """What a field is called in the plots' titles (``field_names.field_title``). Its number
